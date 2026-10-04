@@ -6,7 +6,20 @@
     @include('admin.partials.page-header', ['title' => $client->displayName()])
 
     <div class="grid gap-6 lg:grid-cols-[1fr_300px]">
-        <div class="space-y-6">
+        <div class="min-w-0 space-y-6">
+            {{-- Card menu --}}
+            <nav class="flex flex-wrap gap-1 rounded-lg border border-line bg-white p-1 shadow-sm sm:inline-flex">
+                <a href="{{ route('admin.telegram-clients.show', $client) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => $tab === 'conversations', 'text-ink-soft hover:bg-canvas-alt' => $tab !== 'conversations'])>
+                    {{ __('admin.tg_clients.tab_conversations') }} <span class="font-mono text-xs opacity-70">{{ $client->conversations->count() }}</span>
+                </a>
+                <a href="{{ route('admin.telegram-clients.show', [$client, 'tab' => 'log']) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => $tab === 'log', 'text-ink-soft hover:bg-canvas-alt' => $tab !== 'log'])>
+                    {{ __('admin.tg_clients.tab_log') }} <span class="font-mono text-xs opacity-70">{{ $typeCounts->sum() }}</span>
+                </a>
+            </nav>
+
+            @if ($tab === 'log')
+                @include('admin.telegram-clients._log')
+            @else
             @forelse ($client->conversations as $conversation)
                 <x-admin.card>
                     <div class="-mt-1 mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3 text-sm">
@@ -46,11 +59,18 @@
             @empty
                 <x-admin.card><p class="text-sm text-ink-soft">{{ __('admin.tg_clients.no_messages') }}</p></x-admin.card>
             @endforelse
+            @endif
         </div>
 
         <div class="space-y-6">
             <x-admin.card>
                 <dl class="space-y-2 text-sm">
+                    <div><dt class="text-ink-soft">{{ __('admin.tg_clients.name') }}</dt><dd class="font-medium">{{ trim($client->name.' '.$client->surname) ?: '—' }}</dd></div>
+                    <div><dt class="text-ink-soft">{{ __('admin.tg_clients.tg_profile') }}</dt><dd>{{ trim($client->first_name.' '.$client->last_name) ?: '—' }}</dd></div>
+                    <div><dt class="text-ink-soft">{{ __('admin.tg_clients.language') }}</dt><dd>{{ $client->lang ? strtoupper($client->lang) : '—' }}</dd></div>
+                    @unless ($client->isRegistered())
+                        <div><dt class="text-ink-soft">{{ __('admin.tg_clients.reg_step') }}</dt><dd class="text-amber-700">{{ __('admin.tg_clients.steps.'.(! $client->lang ? 'language' : (! $client->phone ? 'phone' : ($client->registration_step ?: 'name')))) }}</dd></div>
+                    @endunless
                     <div><dt class="text-ink-soft">{{ __('admin.tg_clients.phone') }}</dt><dd class="font-mono">{{ $client->phone ?: '—' }}</dd></div>
                     <div><dt class="text-ink-soft">Telegram</dt><dd>
                         @if ($client->username)<a href="https://t.me/{{ $client->username }}" target="_blank" rel="noopener" class="text-accent-ink hover:text-navy">{{ '@'.$client->username }}</a>@else <span class="font-mono text-xs">id {{ $client->telegram_user_id }}</span>@endif

@@ -3,15 +3,6 @@
 @php
     $title = $product->exists ? __('admin.products.edit') : __('admin.products.create');
 
-    $specRows = old('specs', $product->exists
-        ? $product->specs->map->only(['label_uz', 'label_ru', 'value_uz', 'value_ru'])->all()
-        : []);
-    if (empty($specRows)) {
-        $specRows = [['label_uz' => '', 'label_ru' => '', 'value_uz' => '', 'value_ru' => '']];
-    }
-
-    $relatedIds = collect(old('related', $product->exists ? $product->relatedProducts->pluck('id')->all() : []))
-        ->map(fn ($id) => (int) $id)->all();
 
     $input = 'w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30';
 @endphp
@@ -52,42 +43,30 @@
                 <x-admin.field name="name_ru" :label="__('admin.common.name').' — '.__('admin.common.lang_ru')" :value="$product->name_ru" required />
                 <x-admin.field name="description_uz" :rows="5" :label="__('admin.common.description').' — '.__('admin.common.lang_uz')" :value="$product->description_uz" />
                 <x-admin.field name="description_ru" :rows="5" :label="__('admin.common.description').' — '.__('admin.common.lang_ru')" :value="$product->description_ru" />
-                <x-admin.field name="slug" :label="__('admin.common.slug')" :value="$product->slug" :hint="__('admin.common.slug_hint')" />
-                <x-admin.field name="sort_order" type="number" :label="__('admin.common.sort_order')" :value="$product->sort_order ?? 0" :hint="__('admin.common.sort_order_hint')" />
+                {{-- Slug is never typed. New product: built from name_uz (live preview). Existing: kept as is
+                     unless ↻ is pressed (sends regenerate_slug=1). The server (ProductController::uniqueSlug) decides. --}}
+                <div class="flex flex-col gap-1.5">
+                    <label for="f_slug" class="text-sm font-medium text-ink">{{ __('admin.common.slug') }}</label>
+                    <div class="flex items-center overflow-hidden rounded-md border border-line bg-canvas-alt text-sm">
+                        <span class="shrink-0 border-r border-line px-3 py-2 font-mono text-xs text-ink-soft">/catalog/…/</span>
+                        <input id="f_slug" type="text" value="{{ $product->slug }}" disabled data-slug-preview
+                            class="min-w-0 flex-1 cursor-not-allowed border-0 bg-transparent px-3 py-2 font-mono text-ink-soft focus:ring-0">
+                        @if ($product->exists)
+                            <input type="hidden" name="regenerate_slug" value="{{ old('regenerate_slug', '0') }}" data-slug-regenerate>
+                            <button type="button" data-slug-refresh title="{{ __('admin.products.slug_refresh') }}" aria-label="{{ __('admin.products.slug_refresh') }}"
+                                class="grid h-9 w-10 shrink-0 place-items-center border-l border-line bg-white text-navy transition hover:bg-accent-soft hover:text-accent-ink">
+                                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                            </button>
+                        @endif
+                    </div>
+                    <p class="text-xs text-ink-soft">{{ $product->exists ? __('admin.products.slug_fixed') : __('admin.products.slug_auto') }}</p>
+                    <p class="hidden text-xs font-medium text-amber-700" data-slug-pending>{{ __('admin.products.slug_pending') }}</p>
+                    @error('slug') <p class="text-xs font-medium text-red-600">{{ $message }}</p> @enderror
+                </div>
             </div>
         </x-admin.card>
 
         @include('admin.products._features')
-
-        <x-admin.card :title="__('admin.products.attributes')">
-            <p class="-mt-3 mb-4 text-xs text-ink-soft">{{ __('admin.products.attributes_hint') }}</p>
-
-            <div class="hidden gap-2 px-1 text-xs font-medium uppercase tracking-wide text-ink-soft md:grid md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-                <span>{{ __('admin.products.attr_label') }} (UZ)</span>
-                <span>{{ __('admin.products.attr_label') }} (RU)</span>
-                <span>{{ __('admin.products.attr_value') }} (UZ)</span>
-                <span>{{ __('admin.products.attr_value') }} (RU)</span>
-                <span class="w-8"></span>
-            </div>
-
-            <div data-repeater class="mt-2 space-y-3 md:space-y-2">
-                @foreach (array_values($specRows) as $i => $row)
-                    <div data-repeater-row class="grid gap-2 rounded-lg border border-line p-3 md:grid-cols-[1fr_1fr_1fr_1fr_auto] md:border-0 md:p-0">
-                        @foreach (['label_uz', 'label_ru', 'value_uz', 'value_ru'] as $col)
-                            <input type="text" name="specs[{{ $i }}][{{ $col }}]" value="{{ $row[$col] ?? '' }}"
-                                placeholder="{{ __('admin.products.'.(str_starts_with($col, 'label') ? 'attr_label' : 'attr_value')) }} ({{ strtoupper(substr($col, -2)) }})"
-                                class="{{ $input }}">
-                        @endforeach
-                        <button type="button" data-repeater-remove title="{{ __('admin.products.attr_remove') }}" aria-label="{{ __('admin.products.attr_remove') }}"
-                            class="grid h-9 w-8 place-items-center justify-self-end rounded-md text-lg text-ink-soft hover:bg-red-50 hover:text-red-600">×</button>
-                    </div>
-                @endforeach
-            </div>
-
-            <button type="button" data-repeater-add class="mt-4 text-sm font-semibold text-accent-ink hover:text-navy">
-                {{ __('admin.products.attr_add') }}
-            </button>
-        </x-admin.card>
 
         <x-admin.card :title="__('admin.products.images')">
             <div class="space-y-5">
@@ -123,6 +102,7 @@
 
         @include('admin.partials.seo-fields', [
             'model' => $product,
+            'aiUrl' => route('admin.products.seo-suggest'),
             'path' => $product->exists && $product->category ? 'catalog/'.$product->category->slug.'/'.$product->slug : 'catalog',
             'fallback' => collect(['uz', 'ru'])->mapWithKeys(fn ($l) => [$l => [
                 'title' => $product->exists ? $product->{'name_'.$l}.($product->category ? ' — '.$product->category->{'name_'.$l} : '') : '',
@@ -130,48 +110,41 @@
             ]])->all(),
         ])
 
-        <x-admin.card :title="__('admin.products.related')">
-            <select name="related[]" multiple size="10" class="{{ $input }}">
-                @foreach ($allProducts->groupBy(fn ($p) => $p->category?->name) as $categoryName => $group)
-                    <optgroup label="{{ $categoryName }}">
-                        @foreach ($group as $option)
-                            <option value="{{ $option->id }}" @selected(in_array($option->id, $relatedIds, true))>{{ $option->name }}</option>
-                        @endforeach
-                    </optgroup>
-                @endforeach
-            </select>
-            <p class="mt-2 text-xs text-ink-soft">{{ __('admin.products.related_hint') }}</p>
-        </x-admin.card>
-
         @include('admin.partials.form-actions', ['cancel' => route('admin.products.index')])
     </form>
 
     <script>
-        document.querySelectorAll('[data-repeater]').forEach((list) => {
-            const addBtn = list.parentElement.querySelector('[data-repeater-add]');
-            let index = list.querySelectorAll('[data-repeater-row]').length;
+        // Slug preview from the Uzbek name — same rules as Str::slug (the server's result is final).
+        // New product: follows the name live. Existing: only after ↻ (then it follows the name too).
+        (() => {
+            const name = document.getElementById('f_name_uz');
+            const preview = document.querySelector('[data-slug-preview]');
+            const regenerate = document.querySelector('[data-slug-regenerate]');
+            const refresh = document.querySelector('[data-slug-refresh]');
+            const pending = document.querySelector('[data-slug-pending]');
+            if (!name || !preview) return;
+            const slugify = (text) => text
+                .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+                .toLowerCase()
+                .replace(/@/g, '-at-')
+                .replace(/[^a-z0-9\s_-]+/g, '')
+                .replace(/[\s_-]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+                .slice(0, 90);
+            const live = () => !regenerate || regenerate.value === '1';
+            const update = () => (preview.value = slugify(name.value));
 
-            list.addEventListener('click', (e) => {
-                const btn = e.target.closest('[data-repeater-remove]');
-                if (!btn) return;
-                const row = btn.closest('[data-repeater-row]');
-                if (list.querySelectorAll('[data-repeater-row]').length > 1) {
-                    row.remove();
-                } else {
-                    row.querySelectorAll('input').forEach((input) => (input.value = ''));
-                }
+            if (regenerate?.value === '1') {
+                update(); // came back with validation errors after pressing ↻
+                pending.classList.remove('hidden');
+            }
+            name.addEventListener('input', () => live() && update());
+            refresh?.addEventListener('click', () => {
+                regenerate.value = '1';
+                update();
+                pending.classList.toggle('hidden', preview.value === @js($product->slug));
             });
-
-            addBtn.addEventListener('click', () => {
-                const row = list.querySelector('[data-repeater-row]').cloneNode(true);
-                row.querySelectorAll('input').forEach((input) => {
-                    input.value = '';
-                    input.name = input.name.replace(/specs\[\d+\]/, `specs[${index}]`);
-                });
-                index++;
-                list.appendChild(row);
-                row.querySelector('input').focus();
-            });
-        });
+        })();
     </script>
+
 @endsection

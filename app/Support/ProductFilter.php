@@ -51,6 +51,7 @@ class ProductFilter
 
         $this->features = Feature::with('options')
             ->where('is_filterable', true)
+            ->where('type', '!=', 'text')
             ->whereIn('id', $usedFeatureIds)
             ->orderBy('sort_order')
             ->get()

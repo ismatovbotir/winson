@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TelegramClient;
 use App\Models\TelegramConversation;
+use App\Models\TelegramMessage;
 use App\Support\AiAssistant;
 use App\Support\BotConversations;
 use App\Support\Telegram;
@@ -65,15 +66,9 @@ class TelegramWebhookController extends Controller
             return response('ok');
         }
 
-        $locale = $this->locale($client, $text);
-        $t = fn (string $key, array $replace = []) => __('site.tg.'.$key, $replace, $locale);
-
-        // Registration: the client's own shared contact.
-        if (isset($message['contact'])) {
-            $this->register($client, $message['contact'], $chatId, $t, $locale);
-
-            return response('ok');
-        }
+        // Full log: every incoming message with its type (admin → client card).
+        [$type, $content] = TelegramMessage::describe($message);
+        $logged = $client->messages()->create(['role' => 'user', 'type' => $type, 'text' => \Illuminate\Support\Str::limit($content, 4000)]);
 
         $command = $text !== '' && $text[0] === '/' ? strtolower(strtok($text, ' @')) : null;
 
@@ -83,22 +78,45 @@ class TelegramWebhookController extends Controller
             return response('ok');
         }
 
+        // Language: a picker button (registration step 1, or /lang later).
+        if ($picked = self::pickedLanguage($text)) {
+            $client->update(['lang' => $picked]);
+            if (! $client->isRegistered()) {
+                $this->registration($client, $message, '', null, $chatId);
+            } else {
+                $t = fn (string $key, array $replace = []) => __('site.tg.'.$key, $replace, $picked);
+                Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('lang_changed'), 'reply_markup' => ['remove_keyboard' => true]]);
+                Telegram::setCatalogMenuButton($chatId, $picked);
+                $this->sendCatalogButton($chatId, $t, $picked, $t('ask_anything'));
+            }
+
+            return response('ok');
+        }
+        if ($command === '/lang') {
+            $this->askLanguage($chatId, step: ! $client->isRegistered());
+
+            return response('ok');
+        }
+
+        // Registration (language → phone → name → surname) before anything else.
+        if (! $client->isRegistered()) {
+            $this->registration($client, $message, $text, $command, $chatId);
+
+            return response('ok');
+        }
+
+        $locale = $this->locale($client, $text);
+        $t = fn (string $key, array $replace = []) => __('site.tg.'.$key, $replace, $locale);
+
         if (in_array($command, ['/start', '/catalog', '/katalog'], true)) {
-            $client->isRegistered()
-                ? $this->sendCatalogButton($chatId, $t, $locale, $t('welcome_back', ['name' => $client->first_name ?: '']))
-                : $this->askForContact($chatId, $t, $t('welcome'));
+            Telegram::setCatalogMenuButton($chatId, $locale);
+            $this->sendCatalogButton($chatId, $t, $locale, $t('welcome_back', ['name' => $client->name ?: $client->first_name ?: '']));
 
             return response('ok');
         }
 
         if ($text === '') {
             Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('text_only')]);
-
-            return response('ok');
-        }
-
-        if (! $client->isRegistered()) {
-            $this->askForContact($chatId, $t, $t('register_first'));
 
             return response('ok');
         }
@@ -123,14 +141,16 @@ class TelegramWebhookController extends Controller
         $conversation->update(['last_message_at' => now()]);
         Telegram::api('sendChatAction', ['chat_id' => $chatId, 'action' => 'typing']);
 
-        dispatch(function () use ($client, $conversation, $text, $chatId, $locale, $isFirstReply) {
+        // Content (guides, fallback link) follows the language of the question; bot UI the chosen one.
+        $contentLocale = AiAssistant::guessLocale($text) === 'ru' ? 'ru' : ($client->lang ?: 'uz');
+        dispatch(function () use ($client, $conversation, $text, $chatId, $locale, $contentLocale, $isFirstReply, $logged) {
             $reply = app(AiAssistant::class)->answer($client, $text, $conversation);
-            // Stored after the call: answer() sends history + this question separately.
-            $conversation->messages()->create(['telegram_client_id' => $client->id, 'role' => 'user', 'text' => $text]);
+            // Attached after the call: answer() sends history + this question separately.
+            $logged->update(['telegram_conversation_id' => $conversation->id]);
 
             $replyText = $reply?->text;
             if ($reply === null) {
-                $replyText = __('site.tg.ai_unavailable', ['url' => route('tg.home', ['locale' => $locale])], $locale);
+                $replyText = __('site.tg.ai_unavailable', ['url' => route('tg.home', ['locale' => $locale])], $contentLocale);
             } else {
                 // History notes which guides were sent, so follow-ups have context.
                 $note = $reply->guides->map(fn ($g) => '[sent guide: '.$g->title_ru.']')->implode("\n");
@@ -147,9 +167,10 @@ class TelegramWebhookController extends Controller
             if ($replyText === '') {
                 $replyText = __('site.tg.guide_intro', [], $locale);
             }
-            Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $replyText, 'disable_web_page_preview' => true] + $keyboard);
+            // AI answers are already stored (role assistant); bot fallback texts are logged.
+            Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $replyText, 'disable_web_page_preview' => true] + $keyboard, log: $reply === null);
             foreach ($reply?->guides ?? [] as $guide) {
-                Telegram::sendGuide($chatId, $guide->load('images'), $locale);
+                Telegram::sendGuide($chatId, $guide->load('images'), $contentLocale);
             }
         })->afterResponse();
 
@@ -211,6 +232,10 @@ class TelegramWebhookController extends Controller
         $locale = $conversation->locale ?: 'uz';
         $t = fn (string $key, array $replace = []) => __('site.tg.'.$key, $replace, $locale);
 
+        $conversation->client->messages()->create(['role' => 'user', 'type' => 'button', 'text' => $m[1] === 'c'
+            ? ($m[3] === '1' ? '✅ '.__('site.tg.contact_yes', [], $locale) : __('site.tg.contact_no', [], $locale))
+            : '⭐ '.$m[3]]);
+
         // Buttons are single-use: remove them from the message that was tapped.
         Telegram::api('editMessageReplyMarkup', ['chat_id' => $chatId, 'message_id' => $message['message_id'] ?? 0, 'reply_markup' => ['inline_keyboard' => []]]);
 
@@ -245,22 +270,107 @@ class TelegramWebhookController extends Controller
 
     // ---------------- registration & helpers ----------------
 
-    private function register(TelegramClient $client, array $contact, $chatId, callable $t, string $locale): void
+    /** Language picker buttons (step 1 and /lang). Not translated on purpose. */
+    private const LANG_BUTTONS = ['uz' => "🇺🇿 O'zbekcha", 'ru' => '🇷🇺 Русский'];
+
+    private static function pickedLanguage(string $text): ?string
     {
-        // Only the user's OWN contact (the button guarantees it; a forwarded card doesn't).
-        if ((int) ($contact['user_id'] ?? 0) !== (int) $client->telegram_user_id) {
-            $this->askForContact($chatId, $t, $t('own_contact'));
+        $code = array_search($text, self::LANG_BUTTONS, true);
+
+        return $code === false ? null : $code;
+    }
+
+    private function askLanguage($chatId, bool $step = true): void
+    {
+        Telegram::api('sendMessage', [
+            'chat_id' => $chatId,
+            'text' => $step ? "1/4 · 🌐 Tilni tanlang\n1/4 · 🌐 Выберите язык" : "🌐 Tilni tanlang\n🌐 Выберите язык",
+            'reply_markup' => [
+                'keyboard' => [[['text' => self::LANG_BUTTONS['uz']], ['text' => self::LANG_BUTTONS['ru']]]],
+                'resize_keyboard' => true,
+                'one_time_keyboard' => true,
+            ],
+        ]);
+    }
+
+    /**
+     * Step-by-step registration, resumed wherever the client is:
+     * 1 language → 2 phone (own contact) → 3 name → 4 surname → registered.
+     * Commands (/start) and non-text messages just repeat the current step.
+     */
+    private function registration(TelegramClient $client, array $message, string $text, ?string $command, $chatId): void
+    {
+        if (! $client->lang) {
+            $this->askLanguage($chatId);
 
             return;
         }
 
-        $client->update([
-            'phone' => '+'.ltrim((string) $contact['phone_number'], '+'),
-            'registered_at' => $client->registered_at ?? now(),
-        ]);
+        $locale = $client->lang;
+        $t = fn (string $key, array $replace = []) => __('site.tg.'.$key, $replace, $locale);
 
-        Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('registered'), 'reply_markup' => ['remove_keyboard' => true]]);
+        // Step 2: phone — only the client's OWN contact (the button guarantees it).
+        if (! $client->phone) {
+            $contact = $message['contact'] ?? null;
+            if ($contact && (int) ($contact['user_id'] ?? 0) === (int) $client->telegram_user_id) {
+                $client->update(['phone' => '+'.ltrim((string) $contact['phone_number'], '+'), 'registration_step' => 'name']);
+                $this->askName($client, $chatId, $t);
+
+                return;
+            }
+            $this->askForContact($chatId, $t, $contact ? $t('own_contact') : $t('welcome'));
+
+            return;
+        }
+
+        $step = $client->registration_step ?: 'name';
+        if ($command !== null || $text === '' || isset($message['contact'])) {
+            $step === 'surname' ? $this->askSurname($client, $chatId, $t) : $this->askName($client, $chatId, $t);
+
+            return;
+        }
+
+        if (! TelegramClient::validName($text)) {
+            Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('invalid_name')]);
+
+            return;
+        }
+        $value = preg_replace('/\s+/u', ' ', trim($text));
+
+        // Step 3: name.
+        if ($step === 'name') {
+            $client->update(['name' => $value, 'registration_step' => 'surname']);
+            $this->askSurname($client, $chatId, $t);
+
+            return;
+        }
+
+        // Step 4: surname → registered.
+        $client->update(['surname' => $value, 'registration_step' => null, 'registered_at' => $client->registered_at ?? now()]);
+        Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('registered', ['name' => $client->name]), 'reply_markup' => ['remove_keyboard' => true]]);
+        Telegram::setCatalogMenuButton($chatId, $locale);
         $this->sendCatalogButton($chatId, $t, $locale, $t('ask_anything'));
+    }
+
+    /** Step 3 — the Telegram first name is offered as a one-tap answer. */
+    private function askName(TelegramClient $client, $chatId, callable $t): void
+    {
+        $this->askWithSuggestion($chatId, $t('ask_name'), $client->first_name);
+    }
+
+    /** Step 4 — the Telegram last name is offered as a one-tap answer (if any). */
+    private function askSurname(TelegramClient $client, $chatId, callable $t): void
+    {
+        $this->askWithSuggestion($chatId, $t('ask_surname'), $client->last_name);
+    }
+
+    private function askWithSuggestion($chatId, string $text, ?string $suggestion): void
+    {
+        $params = ['chat_id' => $chatId, 'text' => $text];
+        $params['reply_markup'] = $suggestion && TelegramClient::validName($suggestion)
+            ? ['keyboard' => [[['text' => trim($suggestion)]]], 'resize_keyboard' => true, 'one_time_keyboard' => true]
+            : ['remove_keyboard' => true];
+        Telegram::api('sendMessage', $params);
     }
 
     private function askForContact($chatId, callable $t, string $text): void
@@ -288,17 +398,13 @@ class TelegramWebhookController extends Controller
         ]);
     }
 
-    /** Language for bot texts: script of what they wrote; for commands, their Telegram app language. */
+    /** Bot texts: the language chosen at registration; else guess from the text / Telegram app language. */
     private function locale(TelegramClient $client, string $text): string
     {
+        if (in_array($client->lang, ['uz', 'ru'], true)) {
+            return $client->lang;
+        }
         if ($text !== '' && $text[0] !== '/') {
-            if (in_array($text, [__('site.tg.end_button', [], 'ru')], true)) {
-                return 'ru';
-            }
-            if (in_array($text, [__('site.tg.end_button', [], 'uz')], true)) {
-                return 'uz';
-            }
-
             return AiAssistant::guessLocale($text);
         }
 

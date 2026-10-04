@@ -4,11 +4,15 @@
         ? $product->featureValues->groupBy('feature_id')->map(fn ($rows) => [
             'options' => $rows->pluck('feature_option_id')->filter()->map(fn ($id) => (string) $id)->all(),
             'number' => $rows->first()->value_number !== null ? \App\Models\Feature::number($rows->first()->value_number) : null,
+            'text' => ['uz' => $rows->first()->value_text_uz, 'ru' => $rows->first()->value_text_ru],
         ])
         : collect();
-    $value = fn ($f) => old('features.'.$f->id, $f->hasOptions()
-        ? ($f->type === 'multi' ? ($current[$f->id]['options'] ?? []) : ($current[$f->id]['options'][0] ?? ''))
-        : ($current[$f->id]['number'] ?? ''));
+    $value = fn ($f) => old('features.'.$f->id, match (true) {
+        $f->type === 'multi' => $current[$f->id]['options'] ?? [],
+        $f->type === 'select' => $current[$f->id]['options'][0] ?? '',
+        $f->type === 'text' => $current[$f->id]['text'] ?? ['uz' => '', 'ru' => ''],
+        default => $current[$f->id]['number'] ?? '',
+    });
 @endphp
 
 <x-admin.card :title="__('admin.products.features')">
@@ -30,7 +34,7 @@
                 <div class="grid gap-x-6 gap-y-5 border-t border-line p-4 sm:grid-cols-2">
                     @foreach ($groupFeatures as $f)
                         @php $v = $value($f); $id = 'feat_'.$f->id; @endphp
-                        <div @class(['min-w-0 flex flex-col gap-1.5', 'sm:col-span-2' => $f->type === 'multi'])>
+                        <div @class(['min-w-0 flex flex-col gap-1.5', 'sm:col-span-2' => in_array($f->type, ['multi', 'text'], true)])>
                             <label for="{{ $id }}" class="text-sm font-medium text-ink">{{ $f->name }}</label>
 
                             @if ($f->type === 'select')
@@ -56,6 +60,15 @@
                                     <option value="1" @selected((string) $v === '1')>{{ __('site.filters.yes') }}</option>
                                     <option value="0" @selected((string) $v === '0')>{{ __('site.filters.no') }}</option>
                                 </select>
+                            @elseif ($f->type === 'text')
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    @foreach (['uz', 'ru'] as $lang)
+                                        <div class="relative">
+                                            <span class="pointer-events-none absolute top-2 left-2.5 font-mono text-[10px] text-ink-soft">{{ strtoupper($lang) }}</span>
+                                            <input @if ($lang === 'uz') id="{{ $id }}" @endif type="text" maxlength="500" name="features[{{ $f->id }}][{{ $lang }}]" value="{{ $v[$lang] ?? '' }}" class="{{ $input }} pl-9">
+                                        </div>
+                                    @endforeach
+                                </div>
                             @else
                                 <div class="flex items-center gap-2">
                                     <input id="{{ $id }}" type="number" step="any" name="features[{{ $f->id }}]" value="{{ $v }}" class="{{ $input }}">
@@ -63,6 +76,7 @@
                                 </div>
                             @endif
                             @error('features.'.$f->id) <p class="text-xs font-medium text-red-600">{{ $message }}</p> @enderror
+                            @error('features.'.$f->id.'.*') <p class="text-xs font-medium text-red-600">{{ $message }}</p> @enderror
                         </div>
                     @endforeach
                 </div>

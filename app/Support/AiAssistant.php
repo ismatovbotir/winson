@@ -118,6 +118,74 @@ class AiAssistant
         return ['summary' => Str::limit(trim($text), 1500), 'interest' => null];
     }
 
+    /** The admin "✨ AI" SEO button needs a token (not just a base URL). */
+    public static function seoAvailable(): bool
+    {
+        return self::configured() && filled(config('services.ai.api_key'));
+    }
+
+    /**
+     * Meta title + description (uz/ru) for a catalog product page.
+     * $page = name_uz/ru, description_uz/ru, category_uz/ru, specs (readable lines).
+     * Returns ['meta_title_uz' => …, …] trimmed to the limits, or null on failure.
+     */
+    public function seoMeta(array $page): ?array
+    {
+        if (! self::seoAvailable()) {
+            return null;
+        }
+
+        $facts = collect([
+            'Model (uz): '.($page['name_uz'] ?? ''),
+            'Model (ru): '.($page['name_ru'] ?? ''),
+            'Category (uz/ru): '.($page['category_uz'] ?? '').' / '.($page['category_ru'] ?? ''),
+            'Description (uz): '.Str::limit(RichText::text((string) ($page['description_uz'] ?? '')), 1200),
+            'Description (ru): '.Str::limit(RichText::text((string) ($page['description_ru'] ?? '')), 1200),
+            'Characteristics: '.($page['specs'] ?: '—'),
+        ])->implode("\n");
+
+        $text = $this->chat([
+            ['role' => 'system', 'content' => <<<'PROMPT'
+                You write SEO meta tags for a product page of an official Winson barcode-equipment catalog in Uzbekistan
+                (barcode scanners, data collection terminals, smart POS terminals). Customers search in Uzbek (Latin script)
+                and Russian, often with the model number and words like "sotib olish / купить", "Toshkent / Ташкент".
+                Rules:
+                - meta_title: max 55 characters, starts with the model, then the product type; do NOT add "Winson" at the
+                  end (the site appends " — Winson"). Uzbek in Latin script.
+                - meta_description: 140–160 characters, the main use and 1–2 key facts, ends with a short call to action
+                  (uz: "Narxini so'rang." / ru: "Узнайте цену.").
+                - Use ONLY the facts given. Never invent prices, specs, stock, delivery or warranty terms.
+                - Natural language, no keyword stuffing, no quotes or emojis.
+                Answer with JSON only:
+                {"meta_title_uz": "...", "meta_title_ru": "...", "meta_description_uz": "...", "meta_description_ru": "..."}
+                PROMPT],
+            ['role' => 'user', 'content' => $facts],
+        ], 500);
+
+        if ($text === null || ! preg_match('/\{.*\}/s', $text, $m) || ! is_array($json = json_decode($m[0], true))) {
+            return null;
+        }
+
+        // Collapse whitespace, strip quotes; too long → cut at the last whole word.
+        $clean = function ($v, int $max) {
+            $v = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $v)), " \"'«»");
+            if (mb_strlen($v) <= $max) {
+                return $v;
+            }
+            $cut = mb_substr($v, 0, $max + 1);
+
+            return rtrim(mb_substr($cut, 0, mb_strrpos($cut, ' ') ?: $max), ' ,.;:—-');
+        };
+        $out = [
+            'meta_title_uz' => $clean($json['meta_title_uz'] ?? '', 70),
+            'meta_title_ru' => $clean($json['meta_title_ru'] ?? '', 70),
+            'meta_description_uz' => $clean($json['meta_description_uz'] ?? '', 200),
+            'meta_description_ru' => $clean($json['meta_description_ru'] ?? '', 200),
+        ];
+
+        return in_array('', $out, true) ? null : $out;
+    }
+
     /** One chat-completions call; returns the text or null (logged) on any failure. */
     private function chat(array $messages, int $maxTokens = 700): ?string
     {

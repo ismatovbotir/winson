@@ -1,0 +1,2 @@
+{{-- Telegram mark (paper plane), inherits color. --}}
+<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {{ $attributes ?? '' }} class="{{ $class ?? 'h-5 w-5' }}"><path d="M21.94 4.4a1.05 1.05 0 0 0-1.43-1.2L2.73 10.08c-.9.36-.88 1.66.04 1.98l4.46 1.55 1.72 5.33c.22.69 1.09.9 1.6.39l2.5-2.47 4.53 3.33c.6.44 1.46.11 1.62-.62L21.94 4.4ZM9.87 14.2l-.64 3.3-1.1-3.98 9.6-6.18-7.86 6.86Z"/></svg>

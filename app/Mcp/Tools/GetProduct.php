@@ -14,7 +14,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[IsReadOnly]
 #[Name('get_product')]
-#[Description('Full product details: uz/ru name and description, characteristics (by feature code and human-readable), extra specs, related products, SEO fields, image info, URLs.')]
+#[Description('Full product details: uz/ru name and description, characteristics (by feature code and human-readable), SEO fields, image info, URLs.')]
 class GetProduct extends Tool
 {
     public function handle(Request $request): Response

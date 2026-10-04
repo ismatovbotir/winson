@@ -3,16 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
-use App\Models\Lead;
 use App\Models\Product;
+use App\Models\TelegramClient;
 use App\Support\Telegram;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
  * Telegram Mini App: the catalog inside Telegram (opened from the bot's menu
- * button) with an in-app "request a price" form. Pages live under
- * /tg/{locale}/…; leads are authenticated by Telegram's signed initData.
+ * button). Pages live under /tg/{locale}/…; the product page's main button
+ * opens the store link set in admin → Settings → Telegram Web App.
  */
 class TelegramAppController extends Controller
 {
@@ -39,41 +39,25 @@ class TelegramAppController extends Controller
     public function product(Category $category, Product $product)
     {
         abort_unless($product->category_id === $category->id, 404);
-        $product->load('images', 'specs', 'featureValues.feature', 'featureValues.option');
+        $product->load('images', 'featureValues.feature', 'featureValues.option');
 
         return view('tg.product', compact('category', 'product'));
     }
 
-    /** POST /tg/lead — JSON; only accepted with valid initData from Telegram. */
-    public function lead(Request $request): JsonResponse
+    /**
+     * POST /tg/session — the Mini App asks whether the Telegram user opening it
+     * is a registered bot client (shared their phone). Identity comes only from
+     * Telegram's signed initData.
+     */
+    public function session(Request $request): JsonResponse
     {
         $user = Telegram::validateInitData($request->input('init_data'));
         if (! $user) {
-            return response()->json(['ok' => false, 'error' => 'telegram_auth'], 403);
+            return response()->json(['ok' => false, 'registered' => false], 403);
         }
 
-        $data = $request->validate([
-            'product' => ['nullable', 'integer', 'exists:products,id'],
-            'name' => ['nullable', 'string', 'max:120'],
-            'phone' => ['nullable', 'string', 'max:40', 'regex:/^\+?[0-9 ()\-]{5,}$/'],
-            'message' => ['nullable', 'string', 'max:1000'],
-            'locale' => ['nullable', 'in:uz,ru'],
-        ]);
+        $registered = TelegramClient::where('telegram_user_id', $user['id'])->whereNotNull('registered_at')->where('is_blocked', false)->exists();
 
-        $lead = Lead::create([
-            'source' => 'telegram',
-            'product_id' => $data['product'] ?? null,
-            'name' => ($data['name'] ?? null) ?: trim(($user['first_name'] ?? '').' '.($user['last_name'] ?? '')) ?: null,
-            'phone' => $data['phone'] ?? null,
-            'message' => $data['message'] ?? null,
-            'telegram_user_id' => $user['id'],
-            'telegram_client_id' => \App\Models\TelegramClient::where('telegram_user_id', $user['id'])->value('id'),
-            'telegram_username' => $user['username'] ?? null,
-            'locale' => $data['locale'] ?? null,
-        ]);
-
-        Telegram::notifyLead($lead->load('product.category'));
-
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'registered' => $registered]);
     }
 }

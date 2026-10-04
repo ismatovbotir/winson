@@ -15,7 +15,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 
 #[IsIdempotent]
 #[Name('update_product')]
-#[Description('Update a product by its current slug. Partial: only sent fields change. "features" only touches the codes you send (null clears one); "extra_specs" and "related", if sent, replace the whole list.')]
+#[Description('Update a product by its current slug. Partial: only sent fields change. "features" only touches the codes you send (null clears one);')]
 class UpdateProduct extends Tool
 {
     use WritesContent, ProductSchema;

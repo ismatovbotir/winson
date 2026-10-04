@@ -13,7 +13,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 
 #[Name('create_product')]
-#[Description('Create a product in a category. Required: category (slug), name_uz, name_ru. Optional: descriptions, features {code: value} (see list_features), extra_specs, related (product slugs), SEO fields. Never invent specs — only use facts you were given. Photos are uploaded later in the admin.')]
+#[Description('Create a product in a category. Required: category (slug), name_uz, name_ru. Optional: descriptions, features {code: value} (see list_features), SEO fields. Never invent specs — only use facts you were given. Photos are uploaded later in the admin.')]
 class CreateProduct extends Tool
 {
     use WritesContent, ProductSchema;

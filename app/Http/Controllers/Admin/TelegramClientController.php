@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\TelegramClient;
+use App\Models\TelegramMessage;
 use Illuminate\Http\Request;
 
 class TelegramClientController extends Controller
@@ -22,11 +23,23 @@ class TelegramClientController extends Controller
         ]);
     }
 
-    public function show(TelegramClient $client)
+    /** Client card. Tabs: conversations (AI sessions) | log (every message, filterable by type). */
+    public function show(Request $request, TelegramClient $client)
     {
+        $tab = $request->query('tab') === 'log' ? 'log' : 'conversations';
+        $type = in_array($request->query('type'), TelegramMessage::TYPES, true) ? $request->query('type') : null;
+
         $client->load(['conversations.messages', 'conversations.lead', 'leads.product']);
 
-        return view('admin.telegram-clients.show', compact('client'));
+        return view('admin.telegram-clients.show', [
+            'client' => $client,
+            'tab' => $tab,
+            'type' => $type,
+            'log' => $tab === 'log'
+                ? $client->messages()->reorder()->when($type, fn ($q) => $q->where('type', $type))->latest('id')->paginate(100)->withQueryString()
+                : null,
+            'typeCounts' => $client->messages()->reorder()->selectRaw('type, COUNT(*) as n')->groupBy('type')->pluck('n', 'type'),
+        ]);
     }
 
     /** Block / unblock: a blocked client gets no answers from the bot. */

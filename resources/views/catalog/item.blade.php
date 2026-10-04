@@ -51,7 +51,7 @@
                 <h1 class="mt-2 text-3xl font-bold text-navy sm:text-4xl">{{ $product->name }}</h1>
                 <p class="mt-4 text-ink-soft">{{ $product->description }}</p>
 
-                @if ($featureGroups->isNotEmpty() || $product->specs->isNotEmpty())
+                @if ($featureGroups->isNotEmpty())
                     <div class="mt-6 overflow-hidden rounded-lg border border-line">
                         <h2 class="bg-canvas-alt px-4 py-3 text-sm font-semibold uppercase tracking-wide text-accent-ink">
                             {{ __('site.catalog_pages.item_specs_title') }}
@@ -67,17 +67,6 @@
                                 @endforeach
                             </dl>
                         @endforeach
-                        @if ($product->specs->isNotEmpty())
-                            <p class="border-t border-line bg-canvas px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-soft">{{ __('site.filters.specs_more') }}</p>
-                            <dl class="divide-y divide-line text-sm">
-                                @foreach ($product->specs as $spec)
-                                    <div class="grid grid-cols-2 gap-4 px-4 py-2.5">
-                                        <dt class="text-ink-soft">{{ $spec->label }}</dt>
-                                        <dd class="font-medium text-navy">{{ $spec->value }}</dd>
-                                    </div>
-                                @endforeach
-                            </dl>
-                        @endif
                     </div>
                 @endif
 
@@ -86,10 +75,19 @@
                     <p class="mt-2 text-sm text-canvas/75">{{ __('site.catalog_pages.item_cta_body') }}</p>
                     @php $contacts = \App\Support\Contacts::all(); @endphp
                     <div class="mt-4 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-                        <a href="{{ \App\Support\Contacts::primaryUrl($product->name) }}"
+                        <a href="{{ \App\Support\Contacts::primaryUrl($product->name) }}" data-quote
+                            data-cart-id="{{ $product->id }}" data-cart-name="{{ $product->name }}" data-cart-url="{{ url()->current() }}" data-cart-image="{{ $product->image_url }}"
                             class="inline-block rounded-md bg-accent px-6 py-3 font-semibold text-navy-deep shadow-sm transition hover:brightness-105">
                             {{ __('site.hero.cta_secondary') }}
                         </a>
+                        @include('partials.cart-button', ['product' => $product, 'url' => url()->current(), 'size' => 'lg'])
+                        @if ($botUrl = \App\Support\Telegram::botUrl('p-'.$product->slug))
+                            <a href="{{ $botUrl }}" target="_blank" rel="noopener"
+                                class="inline-flex items-center gap-2 rounded-md bg-[#229ED9] px-4 py-3 text-sm font-semibold text-white transition hover:brightness-110">
+                                @include('partials.icons.telegram', ['class' => 'h-5 w-5'])
+                                {{ __('site.tg_cta.product') }}
+                            </a>
+                        @endif
                         @if ($contacts['telegram_url'])
                             <a href="{{ $contacts['telegram_url'] }}" target="_blank" rel="noopener"
                                 class="rounded-md border border-white/30 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/10">Telegram</a>

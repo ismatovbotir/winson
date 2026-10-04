@@ -32,6 +32,7 @@ return [
     'uploaded' => ':attribute yuklanmadi. Fayl juda katta bo\'lishi mumkin.',
 
     'attributes' => [
+        'model' => 'Model',
         'email' => 'Email',
         'password' => 'Parol',
         'slug' => 'URL manzili',
@@ -82,6 +83,7 @@ return [
         'images.*.caption_ru' => 'Izoh (RU)',
         'question' => 'Savol',
         'content' => 'Ko\'rsatma',
+        'tg_store_url' => 'Do\'kon havolasi',
         'link' => 'Havola',
         'hero_cta_primary_link' => 'Asosiy tugma havolasi',
         'hero_cta_secondary_link' => 'Ikkinchi tugma havolasi',

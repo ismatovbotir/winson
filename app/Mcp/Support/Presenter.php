@@ -59,7 +59,7 @@ class Presenter
             return $data;
         }
 
-        $p->loadMissing('featureValues.feature', 'featureValues.option', 'specs', 'images', 'relatedProducts');
+        $p->loadMissing('featureValues.feature', 'featureValues.option', 'images');
 
         $features = $p->featureValues->groupBy('feature_id')->map(function ($rows) {
             $f = $rows->first()->feature;
@@ -69,6 +69,7 @@ class Presenter
                 'multi' => $rows->map(fn ($r) => $r->option?->code)->filter()->values()->all(),
                 'boolean' => (bool) (float) $rows->first()->value_number,
                 'number' => (float) $rows->first()->value_number,
+                'text' => ['uz' => $rows->first()->value_text_uz, 'ru' => $rows->first()->value_text_ru],
             }];
         })->collapse()->all();
 
@@ -80,10 +81,8 @@ class Presenter
             'description' => ['uz' => $p->description_uz, 'ru' => $p->description_ru],
             'features' => $features,
             'features_readable_ru' => $readable,
-            'extra_specs' => $p->specs->map(fn ($s) => ['label' => ['uz' => $s->label_uz, 'ru' => $s->label_ru], 'value' => ['uz' => $s->value_uz, 'ru' => $s->value_ru]])->all(),
             'cover_image' => $p->image_url,
             'gallery_count' => $p->images->count(),
-            'related' => $p->relatedProducts->pluck('slug')->all(),
             'seo' => self::seo($p),
             'sort_order' => $p->sort_order,
         ];

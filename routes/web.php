@@ -5,6 +5,7 @@ use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\NewsController;
+use App\Http\Controllers\QuoteController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeoController;
 use App\Http\Controllers\TelegramAppController;
@@ -43,6 +44,9 @@ Route::prefix('{locale}')->where(['locale' => 'uz|ru'])->group(function () {
 
     Route::get('news', [NewsController::class, 'index'])->name('news.index');
     Route::get('news/{article:slug}', [NewsController::class, 'show'])->name('news.show');
+
+    // "Narx so'rash" modal → lead + Telegram alert to managers.
+    Route::post('quote', [QuoteController::class, 'store'])->middleware('throttle:quote')->name('quote.store');
 });
 
 /*
@@ -50,7 +54,7 @@ Route::prefix('{locale}')->where(['locale' => 'uz|ru'])->group(function () {
 | TelegramAppController / TelegramWebhookController and `telegram:setup`.
 */
 Route::get('tg', [TelegramAppController::class, 'entry'])->name('tg.entry');
-Route::post('tg/lead', [TelegramAppController::class, 'lead'])->middleware('throttle:tg-lead')->name('tg.lead');
+Route::post('tg/session', [TelegramAppController::class, 'session'])->middleware('throttle:tg-session')->name('tg.session');
 Route::prefix('tg/{locale}')->where(['locale' => 'uz|ru'])->name('tg.')->group(function () {
     Route::get('/', [TelegramAppController::class, 'home'])->name('home');
     Route::get('c/{category:slug}', [TelegramAppController::class, 'category'])->name('category');
@@ -91,6 +95,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('statistics', Admin\StatisticsController::class)->name('statistics');
 
         Route::resource('categories', Admin\CategoryController::class)->except(['show']);
+        Route::post('products/reorder', [Admin\ProductController::class, 'reorder'])->name('products.reorder');
+        Route::post('products/seo-suggest', [Admin\ProductController::class, 'seoSuggest'])->middleware('throttle:ai-seo')->name('products.seo-suggest');
         Route::resource('products', Admin\ProductController::class)->except(['show']);
         Route::resource('features', Admin\FeatureController::class)->except(['show']);
         Route::resource('articles', Admin\ArticleController::class)->except(['show']);

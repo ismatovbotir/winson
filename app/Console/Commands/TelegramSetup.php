@@ -45,16 +45,20 @@ class TelegramSetup extends Command
                 'allowed_updates' => ['message', 'callback_query'],
                 'drop_pending_updates' => true,
             ]),
-            'menu button' => Telegram::api('setChatMenuButton', [
-                'menu_button' => ['type' => 'web_app', 'text' => 'Katalog', 'web_app' => ['url' => $miniApp]],
+            // Default for everyone: the commands menu. The "Katalog" Mini App button is
+            // set per chat only after the client registers (TelegramWebhookController).
+            'menu button (default)' => Telegram::api('setChatMenuButton', [
+                'menu_button' => ['type' => 'commands'],
             ]),
             'commands (uz)' => Telegram::api('setMyCommands', ['commands' => [
                 ['command' => 'start', 'description' => 'Boshlash / katalog'],
                 ['command' => 'end', 'description' => 'Suhbatni yakunlash'],
+                ['command' => 'lang', 'description' => 'Tilni o\'zgartirish / Язык'],
             ]]),
             'commands (ru)' => Telegram::api('setMyCommands', ['language_code' => 'ru', 'commands' => [
                 ['command' => 'start', 'description' => 'Начать / каталог'],
                 ['command' => 'end', 'description' => 'Завершить разговор'],
+                ['command' => 'lang', 'description' => 'Сменить язык / Til'],
             ]]),
         ];
 

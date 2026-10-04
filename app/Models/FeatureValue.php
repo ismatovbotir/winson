@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FeatureValue extends Model
 {
-    protected $fillable = ['product_id', 'feature_id', 'feature_option_id', 'value_number'];
+    protected $fillable = ['product_id', 'feature_id', 'feature_option_id', 'value_number', 'value_text_uz', 'value_text_ru'];
 
     public function product(): BelongsTo
     {

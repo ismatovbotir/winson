@@ -22,9 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
             SecurityHeaders::class,
         ]);
 
-        // Telegram endpoints are authenticated by Telegram itself (webhook secret /
-        // signed initData), not by a browser session, so CSRF doesn't apply.
-        $middleware->validateCsrfTokens(except: ['telegram/webhook', 'tg/lead']);
+        // Telegram endpoints are authenticated by Telegram (webhook secret header /
+        // signed Mini App initData), not a browser session, so CSRF doesn't apply.
+        $middleware->validateCsrfTokens(except: ['telegram/webhook', 'tg/session']);
 
         $middleware->alias([
             'admin.auth' => AdminAuthenticate::class,

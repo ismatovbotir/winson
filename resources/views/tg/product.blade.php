@@ -3,6 +3,8 @@
 @php
     $gallery = collect([$product->image_url])->merge($product->images->pluck('url'))->filter()->unique()->values();
     $specGroups = \App\Support\FeatureTable::for($product);
+    // Only http(s) links are ever saved (validated in SettingController).
+    $storeUrl = \App\Models\Setting::get('tg_store_url');
 @endphp
 
 @section('content')
@@ -23,7 +25,7 @@
         <p class="mt-2 text-[15px] leading-relaxed">{{ $product->description }}</p>
     </section>
 
-    @if ($specGroups->isNotEmpty() || $product->specs->isNotEmpty())
+    @if ($specGroups->isNotEmpty())
         <section class="tg-card mx-3 mt-3 overflow-hidden rounded-2xl">
             <h2 class="px-4 pt-4 text-sm font-semibold">{{ __('site.catalog_pages.item_specs_title') }}</h2>
             @foreach ($specGroups as $group => $rows)
@@ -34,110 +36,32 @@
                     @endforeach
                 </dl>
             @endforeach
-            @foreach ($product->specs as $spec)
-                <div class="grid grid-cols-2 gap-3 border-t tg-sep px-4 py-2 text-sm"><span class="tg-hint">{{ $spec->label }}</span><span class="font-medium">{{ $spec->value }}</span></div>
-            @endforeach
             <div class="h-3"></div>
         </section>
     @endif
 
-    {{-- Request-a-price sheet (driven by Telegram's MainButton; hidden until opened) --}}
-    <section id="lead" hidden class="tg-card mx-3 mt-3 rounded-2xl p-4" aria-labelledby="lead-title">
-        <h2 id="lead-title" class="font-semibold">{{ __('site.tg.request_title') }}</h2>
-        <p class="mt-1 text-xs tg-hint">{{ __('site.tg.request_hint') }}</p>
-        <form id="lead-form" class="mt-3 space-y-3" novalidate>
-            <label class="block text-sm">
-                <span class="tg-hint">{{ __('site.tg.name') }}</span>
-                <input name="name" maxlength="120" autocomplete="name" class="tg-input mt-1 w-full rounded-xl px-3 py-2.5 text-[15px]">
-            </label>
-            <label class="block text-sm">
-                <span class="tg-hint">{{ __('site.tg.phone') }}</span>
-                <input name="phone" type="tel" inputmode="tel" maxlength="40" autocomplete="tel" placeholder="+998 __ ___ __ __" class="tg-input mt-1 w-full rounded-xl px-3 py-2.5 text-[15px]">
-            </label>
-            <label class="block text-sm">
-                <span class="tg-hint">{{ __('site.tg.comment') }}</span>
-                <textarea name="message" rows="3" maxlength="1000" placeholder="{{ __('site.tg.comment_placeholder') }}" class="tg-input mt-1 w-full rounded-xl px-3 py-2.5 text-[15px]"></textarea>
-            </label>
-            <p id="lead-error" hidden class="text-sm text-red-500" role="alert"></p>
-        </form>
-    </section>
-
-    <section id="lead-done" hidden class="tg-card mx-3 mt-3 rounded-2xl p-5 text-center" role="status">
-        <p class="text-3xl">✅</p>
-        <h2 class="mt-2 font-semibold">{{ __('site.tg.sent_title') }}</h2>
-        <p class="mt-1 text-sm tg-hint">{{ __('site.tg.sent_body') }}</p>
-    </section>
-
     {{-- Outside Telegram (plain browser): no MainButton, so a normal link. --}}
-    <div class="no-tg mx-3 mt-4">
-        <a href="{{ \App\Support\Contacts::primaryUrl($product->name) }}" class="tg-btn block rounded-xl py-3 text-center font-semibold">{{ __('site.hero.cta_secondary') }}</a>
-    </div>
-    <style>.in-telegram .no-tg { display: none; }</style>
+    @if ($storeUrl)
+        <div class="no-tg mx-3 mt-4">
+            <a href="{{ $storeUrl }}" target="_blank" rel="noopener" class="tg-btn block rounded-xl py-3 text-center font-semibold">{{ __('site.tg.go_to_store') }}</a>
+        </div>
+        <style>.in-telegram .no-tg { display: none; }</style>
+    @endif
 @endsection
 
 @push('scripts')
 <script>
     (() => {
+        // Telegram's main button → the store link from admin → Settings → Telegram Web App.
         const tg = window.Telegram?.WebApp;
-        if (!tg || !tg.initData) return; // browser fallback link handles it
+        const url = @js($storeUrl);
+        if (!tg || !tg.initData || !url) return;
 
-        const sheet = document.getElementById('lead');
-        const done = document.getElementById('lead-done');
-        const form = document.getElementById('lead-form');
-        const error = document.getElementById('lead-error');
-        const user = tg.initDataUnsafe?.user || {};
-        form.name.value = [user.first_name, user.last_name].filter(Boolean).join(' ');
-
-        const texts = { open: @js(__('site.tg.request_price')), send: @js(__('site.tg.send')), close: @js(__('site.tg.close')) };
-        let state = 'closed';
-
-        const setButton = (text) => tg.MainButton.setParams({ text, is_visible: true, is_active: true });
-        setButton(texts.open);
-
-        tg.MainButton.onClick(async () => {
-            if (state === 'closed') {
-                state = 'open';
-                sheet.hidden = false;
-                sheet.scrollIntoView({ behavior: 'smooth' });
-                (form.phone.value ? form.message : form.phone).focus();
-                setButton(texts.send);
-                return;
-            }
-            if (state === 'done') { tg.close(); return; }
-
-            error.hidden = true;
-            tg.MainButton.showProgress();
-            try {
-                const res = await fetch(@js(route('tg.lead')), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                    body: JSON.stringify({
-                        init_data: tg.initData,
-                        product: {{ $product->id }},
-                        name: form.name.value.trim(),
-                        phone: form.phone.value.trim(),
-                        message: form.message.value.trim(),
-                        locale: @js(app()->getLocale()),
-                    }),
-                });
-                const json = await res.json().catch(() => ({}));
-                if (!res.ok || !json.ok) {
-                    const first = json.errors ? Object.values(json.errors)[0][0] : @js(__('site.tg.error'));
-                    throw new Error(first);
-                }
-                state = 'done';
-                sheet.hidden = true;
-                done.hidden = false;
-                done.scrollIntoView({ behavior: 'smooth' });
-                tg.HapticFeedback?.notificationOccurred('success');
-                setButton(texts.close);
-            } catch (e) {
-                error.textContent = e.message;
-                error.hidden = false;
-                tg.HapticFeedback?.notificationOccurred('error');
-            } finally {
-                tg.MainButton.hideProgress();
-            }
+        tg.MainButton.setParams({ text: @js(__('site.tg.go_to_store')), is_visible: true, is_active: true });
+        tg.MainButton.onClick(() => {
+            tg.HapticFeedback?.impactOccurred('light');
+            // t.me links stay inside Telegram (a Telegram shop/channel); websites open in the browser.
+            /^https:\/\/t\.me\//i.test(url) ? tg.openTelegramLink(url) : tg.openLink(url);
         });
     })();
 </script>

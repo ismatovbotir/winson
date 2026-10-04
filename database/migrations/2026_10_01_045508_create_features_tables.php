@@ -47,6 +47,8 @@ return new class extends Migration
             $table->foreignId('feature_id')->constrained()->cascadeOnDelete();
             $table->foreignId('feature_option_id')->nullable()->constrained()->cascadeOnDelete();
             $table->decimal('value_number', 12, 2)->nullable();
+            $table->string('value_text_uz', 500)->nullable(); // type text (not filterable)
+            $table->string('value_text_ru', 500)->nullable();
             $table->timestamps();
             $table->index(['feature_id', 'feature_option_id']);
             $table->unique(['product_id', 'feature_id', 'feature_option_id']);

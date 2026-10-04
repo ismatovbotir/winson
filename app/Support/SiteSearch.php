@@ -147,9 +147,9 @@ class SiteSearch
 
     private function productDocs(): Collection
     {
-        return once(fn () => Product::with(['category', 'featureValues.option', 'specs'])->orderBy('sort_order')->get()->map(function (Product $p) {
+        return once(fn () => Product::with(['category', 'featureValues.option'])->orderBy('sort_order')->get()->map(function (Product $p) {
             $features = $p->featureValues->map(fn ($v) => $v->option ? $v->option->label_uz.' '.$v->option->label_ru : null)->filter()->implode(' ');
-            $specs = $p->specs->map(fn ($s) => "{$s->label_uz} {$s->value_uz} {$s->label_ru} {$s->value_ru}")->implode(' ');
+            $texts = $p->featureValues->map(fn ($v) => trim($v->value_text_uz.' '.$v->value_text_ru))->filter()->implode(' ');
 
             return [
                 'item' => [
@@ -167,7 +167,7 @@ class SiteSearch
                     [$this->normalize((string) $p->category?->name_uz.' '.$p->category?->name_ru), 3],
                     [$this->normalize($features), 4],
                     [$this->normalize((string) $p->description_uz), 2], [$this->normalize((string) $p->description_ru), 2],
-                    [$this->normalize($specs), 2],
+                    [$this->normalize($texts), 2],
                 ],
             ];
         }));

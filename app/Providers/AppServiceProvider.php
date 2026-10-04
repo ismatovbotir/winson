@@ -32,9 +32,11 @@ class AppServiceProvider extends ServiceProvider
         $byIp = fn (string $name, int $perMinute) => RateLimiter::for($name,
             fn (Request $request) => Limit::perMinute($perMinute)->by($name.'|'.$request->ip()));
         $byIp('search', 60);
-        $byIp('tg-lead', 10);
         $byIp('admin-login', 10);
+        $byIp('tg-session', 30);
         $byIp('uploads', 60);
+        $byIp('ai-seo', 10); // admin "✨ AI" SEO button (paid/limited AI calls)
+        $byIp('quote', 5);
         RateLimiter::for('mcp', fn (Request $request) => Limit::perMinute(60)->by('mcp|'.sha1((string) $request->bearerToken())));
 
         // Short names stored in page_views.subject_type.

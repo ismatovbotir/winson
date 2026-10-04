@@ -65,7 +65,7 @@
                 <div class="rounded-2xl bg-navy p-6 text-white">
                     <h2 class="text-lg font-bold">{{ __('site.search.ask_title') }}</h2>
                     <p class="mt-2 text-sm text-canvas/75">{{ __('site.search.ask_body') }}</p>
-                    <a href="{{ \App\Support\Contacts::primaryUrl(__('site.search.ask_subject', ['query' => $query])) }}"
+                    <a href="{{ \App\Support\Contacts::primaryUrl(__('site.search.ask_subject', ['query' => $query])) }}" data-quote data-quote-model="{{ $query }}"
                         class="mt-4 inline-block rounded-md bg-accent px-5 py-2.5 font-semibold text-navy-deep transition hover:brightness-105">{{ __('site.nav.get_a_quote') }}</a>
                 </div>
             </div>

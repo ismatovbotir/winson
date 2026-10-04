@@ -32,7 +32,7 @@
                             </p>
                             <p class="mt-0.5 text-sm text-ink-soft">
                                 @if ($lead->phone)<a href="tel:{{ $lead->phone }}" class="font-mono text-ink hover:text-accent-ink">{{ $lead->phone }}</a> · @endif
-                                {{ $lead->created_at->format('d.m.Y H:i') }} · {{ strtoupper((string) $lead->locale) }} · {{ $lead->source }}
+                                {{ $lead->created_at->format('d.m.Y H:i') }} · {{ strtoupper((string) $lead->locale) }} · {{ __('admin.leads.sources.'.$lead->source) }}
                                 @if ($lead->client) · <a href="{{ route('admin.telegram-clients.show', $lead->client) }}" class="text-accent-ink hover:text-navy">{{ __('admin.leads.client') }}</a>@endif
                             </p>
                         </div>
@@ -46,7 +46,33 @@
                             </select>
                         </form>
                     </div>
-                    @if ($lead->product)
+                    @if ($lead->items)
+                        @php $liveProducts = \App\Models\Product::whereIn('id', array_column($lead->items, 'product_id'))->pluck('id')->flip(); @endphp
+                        <table class="mt-3 w-full max-w-lg text-sm">
+                            <thead>
+                                <tr class="text-left text-xs text-ink-soft">
+                                    <th class="w-8 py-1 font-medium">#</th>
+                                    <th class="py-1 font-medium">{{ __('admin.leads.item') }}</th>
+                                    <th class="py-1 text-right font-medium">{{ __('admin.leads.qty') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($lead->items as $i => $item)
+                                    <tr class="border-t border-line">
+                                        <td class="py-1.5 font-mono text-xs text-ink-soft">{{ $i + 1 }}</td>
+                                        <td class="py-1.5">
+                                            @if (isset($liveProducts[$item['product_id']]))
+                                                <a href="{{ route('admin.products.edit', $item['product_id']) }}" class="font-medium text-navy hover:text-accent-ink">{{ \App\Models\Lead::itemName($item) }}</a>
+                                            @else
+                                                <span class="text-ink-soft line-through">{{ \App\Models\Lead::itemName($item) }}</span>
+                                            @endif
+                                        </td>
+                                        <td class="py-1.5 text-right font-mono font-semibold text-navy">{{ (int) $item['qty'] }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    @elseif ($lead->product)
                         <p class="mt-2 text-sm">📦 <a href="{{ route('admin.products.edit', $lead->product) }}" class="font-medium text-navy hover:text-accent-ink">{{ $lead->product->name }}</a></p>
                     @endif
                     @if ($lead->message)

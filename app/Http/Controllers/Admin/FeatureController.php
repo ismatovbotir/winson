@@ -78,7 +78,7 @@ class FeatureController extends Controller
         if ($feature->exists) {
             $data['type'] = $feature->type;
         }
-        $data['is_filterable'] = $request->boolean('is_filterable');
+        $data['is_filterable'] = $data['type'] !== 'text' && $request->boolean('is_filterable');
         $data['sort_order'] ??= 0;
         $options = $data['options'] ?? [];
         unset($data['options']);

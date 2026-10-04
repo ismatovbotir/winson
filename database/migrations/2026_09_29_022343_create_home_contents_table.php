@@ -27,6 +27,9 @@ return new class extends Migration
             $table->string('hero_cta_primary_ru')->nullable();
             $table->string('hero_cta_secondary_uz')->nullable();
             $table->string('hero_cta_secondary_ru')->nullable();
+            $table->string('hero_cta_primary_link')->nullable();
+            $table->string('hero_cta_secondary_link')->nullable();
+            $table->boolean('hero_sparks')->default(true);
 
             $table->string('about_kicker_uz')->nullable();
             $table->string('about_kicker_ru')->nullable();
@@ -48,6 +51,11 @@ return new class extends Migration
             $table->text('cta_body_ru')->nullable();
             $table->string('cta_button_uz')->nullable();
             $table->string('cta_button_ru')->nullable();
+
+            $table->string('seo_title_uz')->nullable();
+            $table->string('seo_title_ru')->nullable();
+            $table->string('seo_description_uz', 500)->nullable();
+            $table->string('seo_description_ru', 500)->nullable();
 
             $table->timestamps();
         });

@@ -13,6 +13,8 @@ return new class extends Migration
             $table->id();
             $table->string('source', 20)->default('telegram');
             $table->foreignId('product_id')->nullable()->constrained()->nullOnDelete();
+            $table->json('items')->nullable(); // quote cart: [{product_id, name_uz, name_ru, qty}]
+            $table->foreignId('telegram_client_id')->nullable()->constrained()->nullOnDelete();
             $table->string('name')->nullable();
             $table->string('phone', 40)->nullable();
             $table->text('message')->nullable();

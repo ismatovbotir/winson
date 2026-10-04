@@ -6,6 +6,7 @@ use App\Models\Lead;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -28,6 +29,49 @@ class Telegram
         return (bool) self::token();
     }
 
+    /** Record a bot message in the client's log (only for private chats of known clients). */
+    public static function logOutgoing(int|string|null $chatId, string $type, string $text): void
+    {
+        if (! $chatId || (int) $chatId <= 0) {
+            return; // groups (managers' chat) aren't client conversations
+        }
+        try {
+            $client = \App\Models\TelegramClient::where('chat_id', $chatId)->first();
+            $client?->messages()->create(['role' => 'bot', 'type' => $type, 'text' => \Illuminate\Support\Str::limit($text, 4000)]);
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** Give one chat (a registered client) the "Katalog" Mini App menu button. */
+    public static function setCatalogMenuButton(int|string $chatId, string $locale): void
+    {
+        self::api('setChatMenuButton', [
+            'chat_id' => $chatId,
+            'menu_button' => [
+                'type' => 'web_app',
+                'text' => $locale === 'ru' ? 'Каталог' : 'Katalog',
+                'web_app' => ['url' => route('tg.home', ['locale' => $locale])],
+            ],
+        ]);
+    }
+
+    /**
+     * Public t.me link to the bot (null if TELEGRAM_BOT_USERNAME is empty).
+     * $start becomes the /start payload (Telegram allows ≤64 of A-Za-z0-9_-),
+     * e.g. "site" or "p-wni-9610" — lets the bot know where the client came from.
+     */
+    public static function botUrl(?string $start = null): ?string
+    {
+        $username = ltrim((string) config('services.telegram.bot_username'), '@');
+        if ($username === '' || ! preg_match('/^[A-Za-z0-9_]{4,64}$/', $username)) {
+            return null;
+        }
+        $start = $start !== null ? substr(preg_replace('/[^A-Za-z0-9_-]/', '', $start), 0, 64) : '';
+
+        return "https://t.me/{$username}".($start !== '' ? "?start={$start}" : '');
+    }
+
     /** Secret Telegram must echo in X-Telegram-Bot-Api-Secret-Token (1–256 chars of A-Za-z0-9_-). */
     public static function webhookSecret(): ?string
     {
@@ -40,8 +84,12 @@ class Telegram
         return self::token() ? substr(hash('sha256', 'winson-webhook|'.self::token()), 0, 48) : null;
     }
 
-    /** Call a Bot API method; returns the decoded response or null on failure (logged). */
-    public static function api(string $method, array $params = []): ?array
+    /**
+     * Call a Bot API method; returns the decoded response or null on failure (logged).
+     * Successful sendMessage calls to a client's chat are written to that client's
+     * message log (role "bot") unless $log = false (e.g. AI answers, stored separately).
+     */
+    public static function api(string $method, array $params = [], bool $log = true): ?array
     {
         if (! self::configured()) {
             return null;
@@ -52,6 +100,8 @@ class Telegram
             $json = $response->json();
             if (! ($json['ok'] ?? false)) {
                 Log::warning("Telegram {$method} failed", ['status' => $response->status(), 'description' => $json['description'] ?? null]);
+            } elseif ($log && $method === 'sendMessage' && isset($params['text'])) {
+                self::logOutgoing($params['chat_id'] ?? null, 'text', (string) $params['text']);
             }
 
             return $json;
@@ -106,7 +156,7 @@ class Telegram
             'chat_id' => $chatId,
             'text' => '🛠 '.$guide->title($locale)."\n\n".trim($guide->content($locale)),
             'disable_web_page_preview' => true,
-        ]);
+        ], log: false);
 
         $images = $guide->images->filter(fn ($i) => Storage::disk('public')->exists($i->path))->values();
         foreach ($images->chunk(10) as $chunk) {
@@ -127,6 +177,7 @@ class Telegram
         }
 
         $guide->increment('times_sent');
+        self::logOutgoing($chatId, 'guide', '🛠 '.$guide->title($locale).' (#'.$guide->id.')'.($images->count() ? ' + '.$images->count().' 📷' : ''));
     }
 
     /** Multipart Bot API call; $files = [field => path on the public disk]. */
@@ -180,7 +231,7 @@ class Telegram
     }
 
     /** Send a new lead to the admin chat (HTML, everything user-provided escaped). */
-    public static function notifyLead(Lead $lead): void
+    public static function notifyLead(Lead $lead, ?string $page = null): void
     {
         $chat = config('services.telegram.admin_chat_id');
         if (! $chat) {
@@ -189,12 +240,32 @@ class Telegram
 
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $product = $lead->product;
+
+        // Quote cart: one line per model with qty (links to the live product page).
+        $itemLines = null;
+        if ($lead->items) {
+            $live = \App\Models\Product::with('category')->whereIn('id', array_column($lead->items, 'product_id'))->get()->keyBy('id');
+            $itemLines = '📦 <b>Mahsulotlar / Товары ('.count($lead->items).'):</b>'.collect($lead->items)->map(function ($item, $i) use ($live, $e) {
+                $p = $live[$item['product_id']] ?? null;
+                $name = $e($item['name_ru'] ?? $item['name_uz'] ?? '#'.$item['product_id']);
+                $name = $p?->category ? '<a href="'.$e(route('catalog.item', [$p->category, $p, 'locale' => 'ru'])).'">'.$name.'</a>' : $name;
+
+                return "\n".($i + 1).'. '.$name.' — <b>'.(int) $item['qty'].' ta/шт.</b>';
+            })->implode('');
+        }
+
         $lines = array_filter([
-            $lead->source === 'bot' ? '🆕 <b>Bot: menejer so\'rovi / Запрос менеджера</b>' : '🆕 <b>Narx so\'rovi / Запрос цены</b>',
-            $product ? '📦 <a href="'.$e($product->category ? route('catalog.item', [$product->category, $product, 'locale' => 'ru']) : '').'">'.$e($product->name_ru).'</a>' : null,
+            match ($lead->source) {
+                'bot' => '🆕 <b>Bot: menejer so\'rovi / Запрос менеджера</b>',
+                'site' => '🌐 <b>Sayt: narx so\'rovi / Запрос цены с сайта</b>',
+                default => '🆕 <b>Narx so\'rovi / Запрос цены</b>',
+            },
+            $itemLines ?: ($product ? '📦 <a href="'.$e($product->category ? route('catalog.item', [$product->category, $product, 'locale' => 'ru']) : '').'">'.$e($product->name_ru).'</a>' : null),
             '👤 '.$e($lead->name ?: '—').($lead->telegram_username ? ' (@'.$e($lead->telegram_username).')' : ''),
             $lead->phone ? '📞 '.$e($lead->phone) : null,
             $lead->message ? '💬 '.$e($lead->message) : null,
+            $lead->locale ? '🌍 '.strtoupper($e($lead->locale)) : null,
+            $page ? '📄 <a href="'.$e($page).'">'.$e(Str::limit($page, 80)).'</a>' : null,
             $lead->telegram_user_id ? '✉️ <a href="tg://user?id='.(int) $lead->telegram_user_id.'">'.$e('Telegram')."</a>" : null,
             '🔗 <a href="'.$e(route('admin.leads.index')).'">Admin</a>',
         ]);

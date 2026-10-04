@@ -33,8 +33,8 @@ class CatalogController extends Controller
     {
         abort_unless($product->category_id === $category->id, 404);
 
-        $product->load('specs', 'images', 'featureValues.feature', 'featureValues.option');
-        $similar = $product->similar()->load('category');
+        $product->load('images', 'featureValues.feature', 'featureValues.option');
+        $similar = $product->similar();
 
         return view('catalog.item', compact('category', 'product', 'similar'));
     }

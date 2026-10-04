@@ -32,6 +32,7 @@ return [
     'uploaded' => 'Не удалось загрузить «:attribute». Возможно, файл слишком большой.',
 
     'attributes' => [
+        'model' => 'Модель',
         'email' => 'Email',
         'password' => 'Пароль',
         'slug' => 'URL-адрес',
@@ -82,6 +83,7 @@ return [
         'images.*.caption_ru' => 'Подпись (RU)',
         'question' => 'Вопрос',
         'content' => 'Инструкция',
+        'tg_store_url' => 'Ссылка на магазин',
         'link' => 'Ссылка',
         'hero_cta_primary_link' => 'Ссылка основной кнопки',
         'hero_cta_secondary_link' => 'Ссылка второй кнопки',

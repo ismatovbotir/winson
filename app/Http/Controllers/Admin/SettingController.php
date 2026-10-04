@@ -12,6 +12,7 @@ class SettingController extends Controller
     /** Form sections → setting keys, in display order. */
     public const GROUPS = [
         'contacts' => Contacts::KEYS,
+        'web_app' => ['tg_store_url'],
         'seo' => [
             'seo_indexing',
             'seo_catalog_title_uz', 'seo_catalog_title_ru',
@@ -44,9 +45,17 @@ class SettingController extends Controller
             )]);
         }
 
+        // Store link typed without a scheme ("t.me/shop", "shop.uz") → https://. Other
+        // schemes (javascript:, data:…) are left as typed, so validation rejects them.
+        $store = trim((string) $request->input('tg_store_url'));
+        if ($store !== '' && ! preg_match('~^[a-z][a-z0-9+.-]*:~i', $store)) {
+            $request->merge(['tg_store_url' => 'https://'.ltrim($store, '/')]);
+        }
+
         $phone = ['nullable', 'string', 'max:30', 'regex:/^\+?[0-9 ()\-]{7,}$/'];
 
         $data = $request->validate([
+            'tg_store_url' => ['nullable', 'string', 'max:500', 'regex:~^https?://[^\s]+$~i'],
             'contact_email' => ['nullable', 'email', 'max:255'],
             'contact_phone' => $phone,
             'contact_whatsapp' => $phone,

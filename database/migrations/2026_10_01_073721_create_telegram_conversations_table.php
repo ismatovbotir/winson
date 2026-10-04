@@ -30,15 +30,10 @@ return new class extends Migration
             $table->foreignId('lead_id')->nullable()->constrained()->nullOnDelete();
             $table->timestamps();
         });
-
-        Schema::table('telegram_messages', function (Blueprint $table) {
-            $table->foreignId('telegram_conversation_id')->nullable()->after('telegram_client_id')->constrained()->nullOnDelete();
-        });
     }
 
     public function down(): void
     {
-        Schema::table('telegram_messages', fn (Blueprint $t) => $t->dropConstrainedForeignId('telegram_conversation_id'));
         Schema::dropIfExists('telegram_conversations');
     }
 };

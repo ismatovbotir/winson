@@ -8,11 +8,12 @@ a non-technical small team (<5 people) can run it without a developer:
 
 - **Public site**: home (hero/about/cta), a real product catalog
   (categories → items, each item with a name, description, technical
-  parameters, an image gallery, and curated "similar items"), and a News/blog
+  parameters, an image gallery, and automatic "similar items"), and a News/blog
   section (auto-ID and barcode-technology articles). It's informational, not
   transactional — every product funnels into a "contact us for pricing"
-  CTA (email/WhatsApp/Telegram); there is no cart, checkout, or payment flow,
-  and no price field anywhere in the schema.
+  CTA (email/WhatsApp/Telegram). The only "cart" is a quote cart (a list of
+  models + qty sent as a price request) — no checkout, no payment, and no
+  price field anywhere in the schema.
 - **Admin CMS** at `/admin` (single hardcoded admin login, no roles): full
   CRUD for categories, products (incl. parameters, image gallery, related
   items), and news articles, plus an editor for the homepage's hero/about/cta
@@ -39,6 +40,13 @@ Maintained solo / by a small team (<5 people). No enforced testing or style
 conventions yet (default PHPUnit + Pint are present but not mandated) — keep
 changes simple and match existing patterns rather than introducing new
 tooling or process unprompted.
+
+**Migrations (dev stage):** one `create_*` migration per table holding its
+full current schema (Telegram tables are ordered by foreign keys: clients →
+leads → conversations → messages). Schema changes edit the existing create
+migration — don't add `add_*`/`alter_*`/data-fix migrations; seeders must
+produce the final data. Apply with `php artisan migrate:fresh --seed` (wipes
+the DB). Switch to normal additive migrations once production holds real data.
 
 ## Stack
 
@@ -116,7 +124,7 @@ Real Eloquent-backed catalog, not static Blade:
 
 Beyond the base `name`/`description` per product:
 - **Structured characteristics** (the main spec system): `features`
-  (definitions: code, group, type select|multi|boolean|number, uz/ru name +
+  (definitions: code, group, type select|multi|boolean|number|text, uz/ru name +
   unit, is_filterable), `feature_options`, `feature_values` (product_id,
   feature_id, feature_option_id | value_number; boolean = 1/0). Models
   `Feature`/`FeatureOption`/`FeatureValue`, `Product::featureValues()`.
@@ -131,14 +139,17 @@ Beyond the base `name`/`description` per product:
   OR within a feature, AND across; facet counts exclude the feature's own
   selection. Filtered URLs are `noindex`. The old `products.sensor_type`
   column is gone — sensor is the `sensor` feature.
-- `product_attributes` (label_uz/ru, value_uz/ru) — free-form EXTRA spec rows
-  ("Qo'shimcha parametrlar") for anything that isn't a Feature.
+- One spec system only (the old free-form `product_attributes` table was
+  removed). One-off details use a **text** feature: `feature_values.value_text_uz/ru`
+  (admin: UZ+RU inputs, a missing language falls back to the other), never
+  filterable (forced off in FeatureController, skipped by ProductFilter), shown
+  in the spec table/JSON-LD, searchable. MCP: `features: {code: {uz, ru}}`.
 - `product_images` (product_id, path, sort_order) — gallery beyond the single
   `products.image` cover. `Product::images()` orders by `sort_order`.
-- `product_related` (product_id, related_product_id) — admin-curated "similar
-  items" for a product. `Product::relatedProducts()`; when a product has none
-  picked, fall back to other products in the same category (see
-  `CatalogController@item`) so the section is never empty.
+- Similar models are automatic, not curated (no `product_related` table):
+  `Product::similar()` = same category first, topped up from other categories
+  to 4, shuffled with an md5 seed of product id + today's date (varied, but
+  stable for a day so crawlers don't see links change on every visit).
 - Category/Product/Article all expose an `image_url` accessor that resolves
   either a static `public/images/...` path (the seeded SVG placeholders) or
   an admin-uploaded file under the `public` disk (`storage/app/public/...`,
@@ -190,9 +201,22 @@ DB-backed (`articles` table), not static PHP — admin-managed via `/admin`:
 - Resource CRUD (`Route::resource`, `except(['show'])`) for categories,
   products, articles under `admin.*` route names. Product's edit form is the
   complex one: name/description fields, characteristics (features), cover image, gallery
-  upload (multiple files), a small vanilla-JS "add row" repeater for
-  attributes, and a related-items multi-select — see "Catalog: parameters,
-  gallery, similar items" above for the underlying schema.
+  upload (multiple files) — see "Catalog: parameters, gallery, similar items"
+  above for the underlying schema.
+- Product slug is never typed (disabled field): a new product gets
+  `Str::slug(name_uz)` (live JS preview, unique -2/-3 suffix); an existing one
+  keeps its URL until the admin presses ↻ (`regenerate_slug=1`) —
+  `ProductController::uniqueSlug`.
+- "✨ AI" button in the product SEO card (`seo-fields` partial, `$aiUrl`): posts the
+  whole unsaved form to `admin.products.seo-suggest` (throttle `ai-seo` 10/min) →
+  `AiAssistant::seoMeta()` (same AI_* provider as the bot) → fills meta title/
+  description uz+ru, with undo; never saves by itself. Enabled only when
+  `AiAssistant::seoAvailable()` (base URL + model + AI_API_KEY); otherwise the
+  button is disabled with a hint. Prompt forbids invented prices/specs.
+- Product order = drag-and-drop on the admin list (`admin.products.reorder`, ids
+  of ONE category → sort_order 1…n; pointer events on the document so touch
+  works, ↑/↓ on the focused handle). No sort_order field on the form: new
+  products / ones moved to another category go to the end.
 - No Livewire/Filament dependency added for this — plain Blade forms, normal
   multipart POSTs, minimal vanilla JS for repeater rows. Keep it that way
   unless a specific piece of admin UX genuinely can't work without real-time
@@ -239,11 +263,37 @@ DB-backed (`articles` table), not static PHP — admin-managed via `/admin`:
   HTTPS `APP_URL`).
 - Mini App: `/tg` (entry, picks uz/ru) and `/tg/{locale}/…` (`TelegramAppController`,
   views `resources/views/tg/*`, Telegram theme CSS vars, native Back/Main
-  buttons). Leads POST `/tg/lead` are authenticated ONLY by
-  `Telegram::validateInitData()` (HMAC per Telegram spec, 24h TTL); CSRF is
-  exempted for it and the webhook. `/tg*` may be framed by telegram.org.
+  buttons). No in-app lead form: the product page's MainButton "Go to store"
+  opens `settings.tg_store_url` (admin → Settings → Telegram Web App; https only,
+  scheme auto-added; t.me links via openTelegramLink, others openLink; hidden if
+  empty). `Telegram::validateInitData()` (HMAC, 24h TTL) stays available for
+  any future signed Mini App request. CSRF is exempted only for the webhook.
+  `/tg*` may be framed by telegram.org.
+- Registration is 4 steps, in `TelegramWebhookController::registration()`:
+  1 language (reply keyboard → `telegram_clients.lang`), 2 own phone
+  (`request_contact`; someone else's contact is rejected), 3 name, 4 surname
+  (`registration_step` = name|surname; `TelegramClient::validName`: letters,
+  2–50; Telegram profile names offered as one-tap suggestions). Sets
+  `registered_at`. /start or random text mid-registration re-asks the current
+  step. `/lang` changes the language any time; `lang` beats auto-detection for
+  bot texts, but AI answers still follow the language the client writes in.
+- Registration gate: nothing catalog-related before registration is complete. The
+  global menu button is "commands" (`telegram:setup`); the "Katalog" Mini App
+  button is set PER CHAT (`Telegram::setCatalogMenuButton`) on registration and
+  on /start of registered clients. The Mini App checks `POST /tg/session`
+  (signed initData → registered?) and shows a "register first" screen if not.
+- Message log: every incoming update and bot message is a `telegram_messages`
+  row with `type` (text, command, contact, photo, voice, video, document,
+  sticker, location, button, guide, other) and role user|assistant|bot.
+  Outgoing sendMessage calls are logged centrally in `Telegram::api()` (pass
+  `log: false` for AI answers, which are stored as role assistant). Only
+  rows with `telegram_conversation_id` are AI context. Admin client card has
+  tabs: conversations | all messages (type filter).
+- Website → bot links: `Telegram::botUrl($start)` from TELEGRAM_BOT_USERNAME
+  (floating button `partials/telegram-float`, product CTA `?start=p-{slug}`,
+  footer); all hidden when the username is empty.
 - Bot webhook `TelegramWebhookController` (secret header required): /start →
-  client saved (`telegram_clients`) and asked to share phone (registration);
+  client saved (`telegram_clients`) and taken through registration (above);
   text → `App\Support\AiAssistant` (after-response) — scanners/Winson only, reply in
   the client's language, plain text, daily limit `AI_DAILY_LIMIT`. Non-text →
   "text only". Conversation kept in `telegram_messages` (context + admin view).
@@ -268,14 +318,39 @@ DB-backed (`articles` table), not static PHP — admin-managed via `/admin`:
   the admin → saved to `storage/app/ai/telegram-assistant.md` (overrides the
   repo default; "reset" deletes it). Test chat = same `answer()` with an
   unsaved client.
+- Seeders: `BotKnowledgeSeeder` (5 active generic FAQ facts; 8 setting guides
+  INACTIVE with watermarked SAMPLE placeholder barcodes — real codes come from
+  the Winson manual; company FAQ = inactive [fill in] templates; never
+  overwrites existing entries). `DemoBotActivitySeeder` = fake clients/
+  conversations/leads, run by DatabaseSeeder only when APP_ENV=local
+  (telegram_user_id ≥ 900000000).
 - AI provider: any OpenAI-compatible API (`AI_BASE_URL/AI_API_KEY/AI_MODEL`;
   free options listed in config/services.php). The assistant's instructions
   live in **`resources/ai/telegram-assistant.md`** (edited by the owner, incl.
   a "Practice notes" section) — keep rules there, not in PHP. The live
   catalog/categories/contacts are appended in code.
-- Admin: /admin/leads (status new/in_progress/done), /admin/telegram-clients
+- Quote cart + "Narx so'rash" modal (owner's flow):
+  - "Savatga / В корзину" toggles (`partials/cart-button`) on category product
+    cards (`catalog/_product-card`: `<article>` + stretched title link, since a
+    button can't sit inside an `<a>`) and the item page. Cart = localStorage
+    `winson-quote-cart` [{id,name,url,image,qty}] in `resources/js/cart.js`
+    (per browser; names are stored in the language they were added in).
+  - Header + homepage CTA buttons have `data-quote data-quote-cart`: inactive
+    (`aria-disabled`, hint in `title`) while the cart is empty, otherwise they
+    open the modal; they carry a `[data-cart-count]` badge. Item page "ask price"
+    (`data-quote` + `data-cart-*`) adds that product, then opens the modal.
+    Search no-results box: `data-quote-model` (free-text model field).
+  - `partials/quote-dialog` + `resources/js/quote.js`: the cart as a table
+    (#, model, qty stepper, remove) built with DOM APIs, name/phone/comment;
+    POST JSON to `quote.store` (`/{locale}/quote`, `QuoteController`, throttle
+    `quote` 5/min, honeypot `website`, `items.*.id|qty` validated) → `Lead`
+    source `site` with `items` JSON (names snapshotted) → cart cleared →
+    `Telegram::notifyLead($lead, $page)` lists every model × qty to
+    TELEGRAM_ADMIN_CHAT_ID after the response. Admin leads show the items table.
+    Client-side errors use our uz/ru strings, never the browser's validationMessage.
+- Admin: /admin/leads (status new/in_progress/done; sources site|bot|telegram), /admin/telegram-clients
   (phone, conversation, block), Settings → Telegram status card.
-- Rate limits are NAMED (`search`, `tg-lead`, `admin-login`, `uploads`, `mcp`
+- Rate limits are NAMED (`search`, `quote`, `tg-session`, `admin-login`, `uploads`, `mcp`
   in AppServiceProvider) — plain `throttle:N,1` is shared per IP across routes.
   The webhook has no limiter (Telegram IPs carry all bot traffic).
 

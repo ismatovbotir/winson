@@ -22,9 +22,6 @@ class SchemaOrg
         foreach (FeatureTable::for($product)->flatten(1) as [$feature, $value]) {
             $properties->push(['name' => $feature->name, 'value' => $value]);
         }
-        foreach ($product->specs as $spec) {
-            $properties->push(['name' => $spec->label, 'value' => $spec->value]);
-        }
 
         return array_filter([
             '@type' => 'Product',

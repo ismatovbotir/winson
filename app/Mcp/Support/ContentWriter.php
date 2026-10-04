@@ -65,20 +65,13 @@ class ContentWriter
             'description_ru' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'sort_order' => ['sometimes', 'integer', 'min:0'],
             'features' => ['sometimes', 'array'],
-            'extra_specs' => ['sometimes', 'array', 'max:50'],
-            'extra_specs.*.label_uz' => ['required_without:extra_specs.*.label_ru', 'nullable', 'string', 'max:255'],
-            'extra_specs.*.label_ru' => ['nullable', 'string', 'max:255'],
-            'extra_specs.*.value_uz' => ['nullable', 'string', 'max:255'],
-            'extra_specs.*.value_ru' => ['nullable', 'string', 'max:255'],
-            'related' => ['sometimes', 'array', 'max:12'],
-            'related.*' => ['string'],
         ] + $this->seoRules());
 
         return DB::transaction(function () use ($p, $data, $creating) {
             if (isset($data['category'])) {
                 $p->category_id = Category::where('slug', $data['category'])->value('id');
             }
-            $p->fill(collect($data)->except(['category', 'features', 'extra_specs', 'related'])->all());
+            $p->fill(collect($data)->except(['category', 'features'])->all());
             if ($creating) {
                 $p->sort_order ??= (int) Product::where('category_id', $p->category_id)->max('sort_order') + 1;
             }
@@ -88,27 +81,6 @@ class ContentWriter
                 $this->features($p, $data['features']);
             }
 
-            if (array_key_exists('extra_specs', $data)) {
-                $p->specs()->delete();
-                foreach (array_values($data['extra_specs']) as $i => $row) {
-                    $p->specs()->create([
-                        'label_uz' => ($row['label_uz'] ?? null) ?: $row['label_ru'],
-                        'label_ru' => ($row['label_ru'] ?? null) ?: $row['label_uz'],
-                        'value_uz' => ($row['value_uz'] ?? null) ?: ($row['value_ru'] ?? ''),
-                        'value_ru' => ($row['value_ru'] ?? null) ?: ($row['value_uz'] ?? ''),
-                        'sort_order' => $i,
-                    ]);
-                }
-            }
-
-            if (array_key_exists('related', $data)) {
-                $ids = Product::whereIn('slug', $data['related'])->where('id', '!=', $p->id)->pluck('id', 'slug');
-                foreach (array_diff($data['related'], $ids->keys()->all()) as $missing) {
-                    $this->warnings[] = "related: product '{$missing}' not found — skipped";
-                }
-                $p->relatedProducts()->sync($ids->values()->all());
-            }
-
             return ['model' => $p->fresh('category'), 'warnings' => $this->warnings];
         });
     }
@@ -116,6 +88,7 @@ class ContentWriter
     /**
      * features: { code: value } — value by type:
      *   select: option code · multi: [option codes] · boolean: true/false · number: 12.5
+ *   text: {uz, ru} or one string for both
      *   null clears that feature. Codes not in the input are left as they are.
      */
     private function features(Product $p, array $input): void
@@ -158,6 +131,15 @@ class ContentWriter
                     continue;
                 }
                 $rows[] = ['feature_option_id' => null, 'value_number' => (int) (bool) $value];
+            } elseif ($f->type === 'text') {
+                $uz = trim((string) (is_array($value) ? ($value['uz'] ?? '') : $value));
+                $ru = trim((string) (is_array($value) ? ($value['ru'] ?? '') : $value));
+                if ($uz === '' && $ru === '') {
+                    $this->warnings[] = "features.{$code}: expected text or {uz, ru} — skipped";
+
+                    continue;
+                }
+                $rows[] = ['feature_option_id' => null, 'value_number' => null, 'value_text_uz' => mb_substr($uz ?: $ru, 0, 500), 'value_text_ru' => mb_substr($ru ?: $uz, 0, 500)];
             } else {
                 if (! is_numeric($value)) {
                     $this->warnings[] = "features.{$code}: expected a number".($f->unit_ru ? " in {$f->unit_ru}" : '').' — skipped';

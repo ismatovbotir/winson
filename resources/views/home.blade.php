@@ -99,10 +99,12 @@
             ])
             <h2 class="relative text-2xl font-bold text-white sm:text-3xl">{{ $home->t('cta_title') }}</h2>
             <p class="relative mx-auto mt-3 max-w-md text-canvas/75">{{ $home->t('cta_body') }}</p>
-            <a href="{{ \App\Support\Contacts::primaryUrl() }}"
-                class="relative mt-6 inline-block rounded-md bg-accent px-6 py-3 font-semibold text-navy-deep shadow-sm transition hover:brightness-105">
+            <a href="#contact" data-quote data-quote-cart aria-disabled="true" data-empty-hint="{{ __('site.cart.empty_hint') }}"
+                class="relative mt-6 inline-flex items-center gap-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 rounded-md bg-accent px-6 py-3 font-semibold text-navy-deep shadow-sm transition hover:brightness-105">
                 {{ $home->t('cta_button') }}
+                <span data-cart-count hidden class="grid h-5 min-w-5 place-items-center rounded-full bg-navy-deep px-1 font-mono text-[11px] font-bold text-accent">0</span>
             </a>
+            <p class="relative mt-2 text-xs text-canvas/60" data-cart-empty-note>{{ __('site.cart.empty_hint') }}</p>
         </div>
     </section>
 

@@ -38,6 +38,14 @@
                 <p class="text-sm font-semibold uppercase tracking-wider text-accent">{{ __('site.footer.contact_heading') }}</p>
                 @php $contacts = \App\Support\Contacts::all(); @endphp
                 <ul class="mt-3 space-y-2 text-sm text-canvas/80">
+                    @if ($botUrl = \App\Support\Telegram::botUrl('footer'))
+                        <li>
+                            <a href="{{ $botUrl }}" target="_blank" rel="noopener" class="inline-flex items-center gap-2 hover:text-white">
+                                <span class="grid h-6 w-6 place-items-center rounded-full bg-[#229ED9] text-white">@include('partials.icons.telegram', ['class' => 'h-3.5 w-3.5'])</span>
+                                {{ __('site.tg_cta.footer') }}
+                            </a>
+                        </li>
+                    @endif
                     @if ($contacts['phone_url'])
                         <li><a href="{{ $contacts['phone_url'] }}" class="hover:text-white">{{ $contacts['phone'] }}</a></li>
                     @endif
@@ -54,7 +62,7 @@
             </div>
         </div>
 
-        <div class="mt-12 flex flex-col gap-2 border-t border-white/10 pt-6 text-xs text-canvas/50 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mt-12 flex flex-col gap-2 border-t border-white/10 pb-16 pt-6 sm:pb-0 text-xs text-canvas/50 sm:flex-row sm:items-center sm:justify-between">
             <p>&copy; {{ __('site.footer.copyright', ['year' => date('Y')]) }}</p>
             @if (\App\Support\Contacts::all()['address'])
                 <p>{{ \App\Support\Contacts::all()['address'] }}</p>

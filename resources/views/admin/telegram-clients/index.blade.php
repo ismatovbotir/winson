@@ -27,7 +27,7 @@
                         <td class="px-4 py-3">
                             <a href="{{ route('admin.telegram-clients.show', $client) }}" class="font-medium text-navy hover:text-accent-ink">{{ $client->displayName() }}</a>
                             <p class="text-xs text-ink-soft">
-                                @if ($client->username){{ '@'.$client->username }} · @endif{{ $client->language_code }}
+                                @if ($client->username){{ '@'.$client->username }} · @endif{{ strtoupper($client->lang ?: (string) $client->language_code) }}
                                 @if (! $client->isRegistered()) · <span class="text-amber-600">{{ __('admin.tg_clients.not_registered') }}</span>@endif
                                 @if ($client->is_blocked) · <span class="text-red-600">{{ __('admin.tg_clients.blocked') }}</span>@endif
                             </p>

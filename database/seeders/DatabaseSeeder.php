@@ -16,6 +16,12 @@ class DatabaseSeeder extends Seeder
             ArticleSeeder::class,
             HomeContentSeeder::class,
             MenuSeeder::class,
+            BotKnowledgeSeeder::class,
         ]);
+
+        // Fake bot activity for previewing admin pages — never outside local.
+        if (app()->isLocal()) {
+            $this->call(DemoBotActivitySeeder::class);
+        }
     }
 }

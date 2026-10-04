@@ -110,11 +110,13 @@
                     <span class="sr-only lg:hidden">{{ __('site.search.title') }}</span>
                 </button>
 
-                <a href="{{ \App\Support\Contacts::primaryUrl() }}"
-                    class="viewfinder group/cta mt-4 inline-flex items-center justify-center gap-2.5 rounded-md bg-navy px-5 py-3 font-semibold text-white shadow-sm transition
+                {{-- Opens the quote modal with the cart; inactive while the cart is empty (resources/js/cart.js). --}}
+                <a href="#contact" data-quote data-quote-cart aria-disabled="true" data-empty-hint="{{ __('site.cart.empty_hint') }}"
+                    class="viewfinder group/cta mt-4 inline-flex aria-disabled:cursor-not-allowed aria-disabled:opacity-45 items-center justify-center gap-2.5 rounded-md bg-navy px-5 py-3 font-semibold text-white shadow-sm transition
                            hover:bg-navy-deep md:mt-0 md:ml-2 md:py-2.5 md:text-[15px]">
                     <span class="bg-barcode inline-block h-3.5 w-5 text-accent transition group-hover/cta:text-scan" aria-hidden="true"></span>
                     {{ __('site.nav.get_a_quote') }}
+                    <span data-cart-count hidden class="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 font-mono text-[11px] font-bold text-navy-deep">0</span>
                 </a>
             </div>
         </nav>
@@ -127,5 +129,13 @@
         const onScroll = () => header.toggleAttribute('data-scrolled', window.scrollY > 8);
         onScroll();
         window.addEventListener('scroll', onScroll, { passive: true });
+
+        // Mobile menu: close it when a link is tapped (e.g. "#contact" stays on the page).
+        const toggle = document.getElementById('nav-toggle');
+        header.addEventListener('click', (event) => {
+            if (toggle && event.target.closest('nav a')) {
+                toggle.checked = false;
+            }
+        });
     })();
 </script>

@@ -7,7 +7,6 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Storage;
 
@@ -32,11 +31,6 @@ class Product extends Model
         return $this->belongsTo(Category::class);
     }
 
-    public function specs(): HasMany
-    {
-        return $this->hasMany(ProductAttribute::class)->orderBy('sort_order');
-    }
-
     /** Structured characteristics (Feature definitions + chosen options/numbers). */
     public function featureValues(): HasMany
     {
@@ -48,25 +42,22 @@ class Product extends Model
         return $this->hasMany(ProductImage::class)->orderBy('sort_order');
     }
 
-    public function relatedProducts(): BelongsToMany
+    /**
+     * "Similar models" on the item page: other products of the same category first,
+     * topped up from other categories (most categories are small). Shuffled with a
+     * seed of product + today's date — varied, but stable for a day, so crawlers
+     * don't see the internal links change on every visit. No admin curation.
+     */
+    public function similar(int $limit = 4): \Illuminate\Support\Collection
     {
-        return $this->belongsToMany(Product::class, 'product_related', 'product_id', 'related_product_id');
-    }
+        $seed = $this->id.'|'.now()->toDateString();
+        $shuffle = fn ($products) => $products->sortBy(fn (Product $p) => md5($seed.'|'.$p->id))->values();
+        $others = Product::with('category')->whereKeyNot($this->id)->get();
 
-    /** Curated related products if any were picked, else other items in the same category. */
-    public function similar(int $limit = 4)
-    {
-        $related = $this->relatedProducts()->limit($limit)->get();
-
-        if ($related->isNotEmpty()) {
-            return $related;
-        }
-
-        return Product::where('category_id', $this->category_id)
-            ->where('id', '!=', $this->id)
-            ->orderBy('sort_order')
-            ->limit($limit)
-            ->get();
+        return $shuffle($others->where('category_id', $this->category_id))
+            ->concat($shuffle($others->where('category_id', '!=', $this->category_id)))
+            ->take($limit)
+            ->values();
     }
 
     protected function name(): Attribute

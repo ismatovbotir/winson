@@ -48,7 +48,7 @@
                 <x-admin.field name="code" :label="__('admin.features.code')" :value="$feature->code" :hint="__('admin.features.code_hint')" />
                 <x-admin.field name="sort_order" type="number" :label="__('admin.common.sort_order')" :value="$feature->sort_order" />
 
-                <label class="flex items-start gap-3 text-sm sm:col-span-2">
+                <label class="flex items-start gap-3 text-sm sm:col-span-2" data-filterable-box>
                     <input type="checkbox" name="is_filterable" value="1" @checked(old('is_filterable', $feature->is_filterable)) class="mt-0.5 rounded border-line">
                     <span>
                         <span class="font-medium text-ink">{{ __('admin.features.filterable') }}</span>
@@ -104,6 +104,8 @@
                 const t = type.value;
                 document.querySelector('[data-options-card]').hidden = !['select', 'multi'].includes(t);
                 document.querySelectorAll('[data-number-only]').forEach((el) => (el.hidden = t !== 'number'));
+                // Free text can't be a filter.
+                document.querySelector('[data-filterable-box]').hidden = t === 'text';
             };
             type.addEventListener('change', sync);
             sync();

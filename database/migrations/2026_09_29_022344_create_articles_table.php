@@ -18,8 +18,12 @@ return new class extends Migration
             $table->string('title_ru');
             $table->string('excerpt_uz');
             $table->string('excerpt_ru');
-            $table->json('body_uz'); // array of paragraphs
-            $table->json('body_ru');
+            $table->longText('body_uz')->nullable(); // sanitized HTML (App\Support\RichText)
+            $table->longText('body_ru')->nullable();
+            $table->string('meta_title_uz')->nullable();
+            $table->string('meta_title_ru')->nullable();
+            $table->string('meta_description_uz', 500)->nullable();
+            $table->string('meta_description_ru', 500)->nullable();
             $table->timestamps();
         });
     }

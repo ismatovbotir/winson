@@ -35,6 +35,14 @@
         @yield('content')
     </main>
 
+    {{-- Shown inside Telegram when the user hasn't registered in the bot yet. --}}
+    <div id="tg-gate" hidden class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 px-8 text-center" style="background: var(--tg-bg2)">
+        <p class="text-5xl">📱</p>
+        <h1 class="text-xl font-bold">{{ __('site.tg.gate_title') }}</h1>
+        <p class="text-sm tg-hint">{{ __('site.tg.gate_body') }}</p>
+        <button type="button" id="tg-gate-btn" class="tg-btn mt-2 rounded-xl px-6 py-3 font-semibold">{{ __('site.tg.gate_button') }}</button>
+    </div>
+
     <script>
         (() => {
             const tg = window.Telegram?.WebApp;
@@ -52,6 +60,26 @@
             } else {
                 tg.BackButton.hide();
             }
+            // Catalog is for registered bot clients only (phone shared). Fail-open on
+            // network errors — the catalog itself is public site content.
+            const gate = document.getElementById('tg-gate');
+            if (tg.initData && !sessionStorage.getItem('winson.tg.ok')) {
+                fetch(@js(route('tg.session')), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ init_data: tg.initData }),
+                }).then((r) => r.json()).then((j) => {
+                    if (j.registered) {
+                        try { sessionStorage.setItem('winson.tg.ok', '1'); } catch (e) {}
+                    } else {
+                        gate.hidden = false;
+                        tg.MainButton.hide();
+                        tg.BackButton.hide();
+                    }
+                }).catch(() => {});
+            }
+            document.getElementById('tg-gate-btn').addEventListener('click', () => tg.close());
+
             // Haptic tick on navigation taps.
             document.addEventListener('click', (e) => {
                 if (e.target.closest('a[href]')) tg.HapticFeedback?.selectionChanged();

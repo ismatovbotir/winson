@@ -12,7 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Feature extends Model
 {
-    public const TYPES = ['select', 'multi', 'boolean', 'number'];
+    /** text = free uz/ru value per product (one-off details); never a filter. */
+    public const TYPES = ['select', 'multi', 'boolean', 'number', 'text'];
 
     /** Display/filter groups, in order. Labels: lang admin.features.groups.* / site.filters.groups.* */
     public const GROUPS = ['scanning', 'connectivity', 'durability', 'power', 'device', 'other'];
@@ -64,7 +65,16 @@ class Feature extends Model
             'select', 'multi' => $values->map(fn ($v) => $v->option?->label)->filter()->implode(', ') ?: null,
             'boolean' => (float) $values->first()->value_number ? __('site.filters.yes') : __('site.filters.no'),
             'number' => self::number($values->first()->value_number).($this->unit ? ' '.$this->unit : ''),
+            'text' => self::localText($values->first()) ?: null,
         };
+    }
+
+    /** A text value in the current language, falling back to the other one. */
+    public static function localText(FeatureValue $value): string
+    {
+        [$first, $second] = app()->getLocale() === 'ru' ? ['value_text_ru', 'value_text_uz'] : ['value_text_uz', 'value_text_ru'];
+
+        return trim((string) ($value->{$first} ?: $value->{$second}));
     }
 
     /** 1.50 → "1.5", 2.00 → "2" */
