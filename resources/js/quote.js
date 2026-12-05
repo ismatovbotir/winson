@@ -164,10 +164,7 @@ if (dialog && typeof dialog.showModal === 'function') {
             return;
         }
         event.preventDefault();
-        // Cart-only buttons (header, homepage) stay inactive while the cart is empty.
-        if (trigger.hasAttribute('data-quote-cart') && cart.count() === 0) {
-            return;
-        }
+        // Empty cart → the dialog shows the free-text model field instead of the table.
         open(trigger);
     });
 

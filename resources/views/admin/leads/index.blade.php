@@ -5,12 +5,24 @@
 @section('content')
     @include('admin.partials.page-header', ['title' => __('admin.leads.title'), 'subtitle' => __('admin.leads.subtitle')])
 
+    {{-- Source filter (site quote cart / site chat / bot / Mini App), then status. --}}
+    <nav class="mb-2 flex w-fit max-w-full flex-wrap gap-1 rounded-lg border border-line bg-white p-1 shadow-sm" aria-label="{{ __('admin.leads.all_sources') }}">
+        <a href="{{ route('admin.leads.index', array_filter(['status' => $status])) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => ! $source, 'text-ink-soft hover:bg-canvas-alt' => $source])>
+            {{ __('admin.leads.all_sources') }} <span class="font-mono text-xs opacity-70">{{ $sourceCounts->sum() }}</span>
+        </a>
+        @foreach (\App\Models\Lead::SOURCES as $src)
+            <a href="{{ route('admin.leads.index', array_filter(['source' => $src, 'status' => $status])) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => $source === $src, 'text-ink-soft hover:bg-canvas-alt' => $source !== $src])>
+                {{ __('admin.leads.sources.'.$src) }} <span class="font-mono text-xs opacity-70">{{ $sourceCounts[$src] ?? 0 }}</span>
+            </a>
+        @endforeach
+    </nav>
+
     <nav class="mb-4 flex flex-wrap gap-1 rounded-lg border border-line bg-white p-1 shadow-sm sm:inline-flex">
-        <a href="{{ route('admin.leads.index') }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => ! $status, 'text-ink-soft hover:bg-canvas-alt' => $status])>
+        <a href="{{ route('admin.leads.index', array_filter(['source' => $source])) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => ! $status, 'text-ink-soft hover:bg-canvas-alt' => $status])>
             {{ __('admin.leads.all') }} <span class="font-mono text-xs opacity-70">{{ $counts->sum() }}</span>
         </a>
         @foreach (\App\Models\Lead::STATUSES as $s)
-            <a href="{{ route('admin.leads.index', ['status' => $s]) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => $status === $s, 'text-ink-soft hover:bg-canvas-alt' => $status !== $s])>
+            <a href="{{ route('admin.leads.index', array_filter(['status' => $s, 'source' => $source])) }}" @class(['rounded-md px-3 py-1.5 text-sm font-medium', 'bg-navy text-white' => $status === $s, 'text-ink-soft hover:bg-canvas-alt' => $status !== $s])>
                 {{ __('admin.leads.statuses.'.$s) }} <span class="font-mono text-xs opacity-70">{{ $counts[$s] ?? 0 }}</span>
             </a>
         @endforeach
@@ -32,7 +44,7 @@
                             </p>
                             <p class="mt-0.5 text-sm text-ink-soft">
                                 @if ($lead->phone)<a href="tel:{{ $lead->phone }}" class="font-mono text-ink hover:text-accent-ink">{{ $lead->phone }}</a> · @endif
-                                {{ $lead->created_at->format('d.m.Y H:i') }} · {{ strtoupper((string) $lead->locale) }} · {{ __('admin.leads.sources.'.$lead->source) }}
+                                {{ $lead->created_at->format('d.m.Y H:i') }} · {{ strtoupper((string) $lead->locale) }} · <span @class(['rounded-full px-2 py-0.5 text-xs font-semibold', 'bg-accent-soft text-accent-ink' => $lead->source === 'chat', 'bg-canvas-alt text-ink-soft' => $lead->source !== 'chat'])>{{ __('admin.leads.sources.'.$lead->source) }}</span>
                                 @if ($lead->client) · <a href="{{ route('admin.telegram-clients.show', $lead->client) }}" class="text-accent-ink hover:text-navy">{{ __('admin.leads.client') }}</a>@endif
                             </p>
                         </div>

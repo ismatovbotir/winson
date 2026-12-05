@@ -18,7 +18,7 @@ class McpController extends Controller
         Setting::set('mcp_token_created_at', now()->toIso8601String());
         Setting::set('mcp_last_used_at', null);
 
-        return redirect()->to(route('admin.settings.edit').'#mcp')
+        return redirect()->to(route('admin.settings.ai').'#mcp')
             ->with('mcp_token', $token)
             ->with('status', __('admin.mcp.token_created'));
     }
@@ -29,13 +29,13 @@ class McpController extends Controller
             Setting::set($key, null);
         }
 
-        return redirect()->to(route('admin.settings.edit').'#mcp')->with('status', __('admin.mcp.token_revoked'));
+        return redirect()->to(route('admin.settings.ai').'#mcp')->with('status', __('admin.mcp.token_revoked'));
     }
 
     public function permissions(Request $request)
     {
         Setting::set('mcp_write_enabled', $request->boolean('write') ? '1' : '0');
 
-        return redirect()->to(route('admin.settings.edit').'#mcp')->with('status', __('admin.common.saved'));
+        return redirect()->to(route('admin.settings.ai').'#mcp')->with('status', __('admin.common.saved'));
     }
 }

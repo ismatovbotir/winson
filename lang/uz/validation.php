@@ -99,5 +99,9 @@ return [
         'yandex_metrica_id' => 'Yandex Metrika raqami',
         'google_site_verification' => 'Google tasdiqlash kodi',
         'yandex_site_verification' => 'Yandex tasdiqlash kodi',
+        'chat_id' => 'Chat ID',
+        'role' => 'Vazifa',
+        'events' => 'Xabarnomalar',
+        'events.*' => 'Xabarnoma turi',
     ],
 ];

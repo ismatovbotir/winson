@@ -50,7 +50,7 @@
     <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-5 transition-[height] duration-300 group-data-[scrolled]:h-14 md:h-[4.5rem]" data-header-bar>
         <a href="{{ route('home') }}" class="flex shrink-0 items-center gap-3" aria-label="Winson — {{ __('site.header.home') }}">
             <img src="{{ asset('images/logo/winson-logo.png') }}" alt="Winson" width="250" height="80" class="h-8 w-auto sm:h-9">
-            <span class="hidden border-l border-line pl-3 font-mono text-[10px] uppercase leading-tight tracking-[0.18em] text-accent-ink lg:block">
+            <span class="hidden w-36 whitespace-nowrap border-l border-line pl-3 font-mono text-[10px] uppercase leading-tight tracking-[0.18em] text-accent-ink xl:block">
                 Auto-ID<br><span class="text-ink-soft">{{ __('site.header.since') }}</span>
             </span>
         </a>
@@ -78,13 +78,16 @@
         <nav aria-label="Primary"
             class="invisible absolute inset-x-0 top-full origin-top -translate-y-2 border-b border-line bg-white opacity-0 shadow-xl transition duration-300
                    peer-checked:visible peer-checked:translate-y-0 peer-checked:opacity-100
-                   md:visible md:static md:translate-y-0 md:border-0 md:bg-transparent md:opacity-100 md:shadow-none md:transition-none">
-            <div class="mx-auto flex max-w-6xl flex-col px-5 py-4 md:flex-row md:items-center md:gap-5 md:p-0 lg:gap-7">
+                   md:visible md:static md:flex-1 md:translate-y-0 md:border-0 md:bg-transparent md:opacity-100 md:shadow-none md:transition-none">
+            <div class="mx-auto flex max-w-6xl flex-col px-5 py-4 md:flex-row md:items-center md:gap-2.5 md:p-0 lg:gap-5 xl:gap-6">
                 @foreach ($menu as $i => $item)
                     <a href="{{ $item->href }}" @if ($item->new_tab) target="_blank" rel="noopener noreferrer" @endif
                         @if ($isCurrent($item)) aria-current="page" @endif
-                        class="group flex items-baseline gap-4 border-b border-line/70 py-3.5 text-lg font-semibold text-navy last-of-type:border-0
-                               md:border-0 md:py-0 md:text-[15px] md:font-medium md:text-ink-soft md:hover:text-navy md:aria-[current=page]:text-navy">
+                        @class([
+                            'group flex items-baseline gap-4 whitespace-nowrap border-b border-line/70 py-3.5 text-lg font-semibold text-navy last-of-type:border-0
+                             md:border-0 md:py-0 md:text-[15px] md:font-medium md:text-ink-soft md:hover:text-navy md:aria-[current=page]:text-navy',
+                            'md:ml-auto' => $i === 0,
+                        ])>
                         <span class="font-mono text-xs text-accent-ink md:hidden">{{ str_pad($i + 1, 2, '0', STR_PAD_LEFT) }}</span>
                         <span class="nav-laser">{{ $item->label }}</span>
                     </a>
@@ -103,16 +106,16 @@
                 </div>
 
                 <button type="button" data-search-open
-                    class="hidden items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink-soft transition hover:border-accent hover:text-navy md:flex lg:w-48">
+                    class="hidden shrink-0 items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink-soft transition hover:border-accent hover:text-navy md:ml-auto md:flex lg:w-40 xl:w-48">
                     <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5" stroke-linecap="round"/></svg>
                     <span class="hidden flex-1 text-left lg:inline">{{ __('site.search.button') }}</span>
                     <kbd class="hidden rounded border border-line bg-white px-1.5 font-mono text-[11px] lg:inline" aria-hidden="true">/</kbd>
                     <span class="sr-only lg:hidden">{{ __('site.search.title') }}</span>
                 </button>
 
-                {{-- Opens the quote modal with the cart; inactive while the cart is empty (resources/js/cart.js). --}}
-                <a href="#contact" data-quote data-quote-cart aria-disabled="true" data-empty-hint="{{ __('site.cart.empty_hint') }}"
-                    class="viewfinder group/cta mt-4 inline-flex aria-disabled:cursor-not-allowed aria-disabled:opacity-45 items-center justify-center gap-2.5 rounded-md bg-navy px-5 py-3 font-semibold text-white shadow-sm transition
+                {{-- Opens the quote modal: the cart if it has items, otherwise a free-text model field (resources/js/quote.js). --}}
+                <a href="#contact" data-quote
+                    class="viewfinder group/cta mt-4 inline-flex shrink-0 whitespace-nowrap md:min-w-[12.5rem] items-center justify-center gap-2.5 rounded-md bg-navy px-5 py-3 font-semibold text-white shadow-sm transition
                            hover:bg-navy-deep md:mt-0 md:ml-2 md:py-2.5 md:text-[15px]">
                     <span class="bg-barcode inline-block h-3.5 w-5 text-accent transition group-hover/cta:text-scan" aria-hidden="true"></span>
                     {{ __('site.nav.get_a_quote') }}

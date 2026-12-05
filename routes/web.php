@@ -8,6 +8,7 @@ use App\Http\Controllers\NewsController;
 use App\Http\Controllers\QuoteController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeoController;
+use App\Http\Controllers\SiteChatController;
 use App\Http\Controllers\TelegramAppController;
 use App\Http\Controllers\TelegramWebhookController;
 use Illuminate\Http\Request;
@@ -47,6 +48,11 @@ Route::prefix('{locale}')->where(['locale' => 'uz|ru'])->group(function () {
 
     // "Narx so'rash" modal → lead + Telegram alert to managers.
     Route::post('quote', [QuoteController::class, 'store'])->middleware('throttle:quote')->name('quote.store');
+
+    // Site chat widget = the bot's AI assistant on the website (SiteChatController).
+    Route::get('chat', [SiteChatController::class, 'history'])->middleware('throttle:chat')->name('chat.history');
+    Route::post('chat', [SiteChatController::class, 'send'])->middleware('throttle:chat')->name('chat.send');
+    Route::post('chat/contact', [SiteChatController::class, 'contact'])->middleware('throttle:chat')->name('chat.contact');
 });
 
 /*
@@ -107,6 +113,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('menu', [Admin\MenuController::class, 'update'])->name('menu.update');
 
         Route::resource('bot-knowledge', Admin\BotKnowledgeController::class)->except(['show'])->parameters(['bot-knowledge' => 'botKnowledge']);
+        Route::post('bot-knowledge/{botKnowledge}/send-waiting', [Admin\BotKnowledgeController::class, 'sendWaiting'])->middleware('throttle:uploads')->name('bot-knowledge.send-waiting');
+        Route::patch('bot-knowledge-requests/{request}/dismiss', [Admin\BotKnowledgeController::class, 'dismissRequest'])->name('bot-knowledge.requests.dismiss');
         Route::get('bot/instructions', [Admin\BotTrainingController::class, 'instructions'])->name('bot.instructions');
         Route::put('bot/instructions', [Admin\BotTrainingController::class, 'saveInstructions'])->name('bot.instructions.save');
         Route::delete('bot/instructions', [Admin\BotTrainingController::class, 'resetInstructions'])->name('bot.instructions.reset');
@@ -125,8 +133,21 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('page-content', [Admin\PageContentController::class, 'edit'])->name('page-content.edit');
         Route::put('page-content', [Admin\PageContentController::class, 'update'])->name('page-content.update');
 
+        // Settings tabs: general (= settings.edit), SEO & analytics, Telegram, AI / MCP.
         Route::get('settings', [Admin\SettingController::class, 'edit'])->name('settings.edit');
         Route::put('settings', [Admin\SettingController::class, 'update'])->name('settings.update');
+        Route::get('settings/seo', [Admin\SettingController::class, 'seo'])->name('settings.seo');
+        Route::put('settings/seo', [Admin\SettingController::class, 'updateSeo'])->name('settings.seo.update');
+        Route::get('settings/ai', [Admin\SettingController::class, 'ai'])->name('settings.ai');
+        Route::get('settings/telegram', [Admin\TelegramSettingsController::class, 'show'])->name('settings.telegram');
+        Route::put('settings/telegram', [Admin\TelegramSettingsController::class, 'update'])->name('settings.telegram.update');
+        Route::post('settings/telegram/webhook', [Admin\TelegramSettingsController::class, 'setWebhook'])->name('settings.telegram.webhook');
+        Route::delete('settings/telegram/webhook', [Admin\TelegramSettingsController::class, 'deleteWebhook'])->name('settings.telegram.webhook.delete');
+        Route::post('settings/telegram/setup', [Admin\TelegramSettingsController::class, 'setup'])->name('settings.telegram.setup');
+        Route::post('settings/telegram/recipients', [Admin\TelegramRecipientController::class, 'store'])->name('settings.telegram.recipients.store');
+        Route::put('settings/telegram/recipients/{recipient}', [Admin\TelegramRecipientController::class, 'update'])->name('settings.telegram.recipients.update');
+        Route::delete('settings/telegram/recipients/{recipient}', [Admin\TelegramRecipientController::class, 'destroy'])->name('settings.telegram.recipients.destroy');
+        Route::post('settings/telegram/recipients/{recipient}/test', [Admin\TelegramRecipientController::class, 'test'])->middleware('throttle:uploads')->name('settings.telegram.recipients.test');
 
         Route::post('mcp/token', [Admin\McpController::class, 'token'])->name('mcp.token');
         Route::delete('mcp/token', [Admin\McpController::class, 'revoke'])->name('mcp.revoke');

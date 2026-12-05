@@ -13,6 +13,10 @@
     @include('admin.partials.page-header', ['title' => $title])
     @include('admin.bot._tabs')
 
+    @if ($item->exists && ! $item->is_active && str_contains($item->content_ru, \App\Support\KnowledgeRequests::DRAFT_CONTENT_RU))
+        <div class="mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">📝 {{ __('admin.bot.requests.draft_notice') }}</div>
+    @endif
+
     <form method="POST" enctype="multipart/form-data" action="{{ $item->exists ? route('admin.bot-knowledge.update', $item) : route('admin.bot-knowledge.store') }}" class="space-y-6">
         @csrf
         @if ($item->exists) @method('PUT') @endif
@@ -85,6 +89,68 @@
 
         @include('admin.partials.form-actions', ['cancel' => route('admin.bot-knowledge.index')])
     </form>
+
+    @if ($item->exists && $item->kind === 'guide' && isset($clientRequests))
+        @php $open = $clientRequests->where('status', 'open')->count(); @endphp
+        <x-admin.card :title="__('admin.bot.requests.title')" class="mt-6">
+            @if ($clientRequests->isEmpty())
+                <p class="text-sm text-ink-soft">{{ __('admin.bot.requests.empty') }}</p>
+            @else
+                @if ($open)
+                    <form method="POST" action="{{ route('admin.bot-knowledge.send-waiting', $item) }}" class="mb-4 flex flex-wrap items-center gap-3">
+                        @csrf
+                        <button type="submit" @disabled(! $item->is_active)
+                            class="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-navy-deep hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45">
+                            📨 {{ __('admin.bot.requests.send_waiting', ['n' => $open]) }}
+                        </button>
+                        <span class="text-xs text-ink-soft">{{ $item->is_active ? __('admin.bot.requests.send_hint') : __('admin.bot.requests.publish_first') }}</span>
+                    </form>
+                @endif
+                @error('send')<p class="mb-3 text-sm text-red-600">{{ $message }}</p>@enderror
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="text-xs uppercase text-ink-soft">
+                            <tr>
+                                <th class="py-2 pr-4">{{ __('admin.bot.requests.client') }}</th>
+                                <th class="py-2 pr-4">{{ __('admin.bot.requests.model') }}</th>
+                                <th class="py-2 pr-4">{{ __('admin.bot.requests.question') }}</th>
+                                <th class="py-2 pr-4">{{ __('admin.bot.requests.date') }}</th>
+                                <th class="py-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-line">
+                            @foreach ($clientRequests as $r)
+                                <tr class="align-top">
+                                    <td class="py-2 pr-4">
+                                        @if ($r->client)
+                                            <a href="{{ route('admin.telegram-clients.show', $r->client) }}" class="font-medium text-navy hover:text-accent-ink">{{ $r->client->displayName() }}</a>
+                                            @if ($r->client->isSite()) @include('admin.telegram-clients._channel', ['client' => $r->client])@endif
+                                            @if ($r->client->phone)<div class="text-xs text-ink-soft">{{ $r->client->phone }}</div>@endif
+                                        @else — @endif
+                                    </td>
+                                    <td class="whitespace-nowrap py-2 pr-4">{{ $r->product?->name_uz ?? $r->model ?? '—' }}</td>
+                                    <td class="max-w-md py-2 pr-4 text-ink-soft">{{ \Illuminate\Support\Str::limit($r->question, 220) }}</td>
+                                    <td class="whitespace-nowrap py-2 pr-4 text-xs text-ink-soft">
+                                        {{ $r->updated_at->format('d.m.Y H:i') }}
+                                        <div @class(['mt-0.5 font-semibold', 'text-amber-700' => $r->status === 'open', 'text-emerald-700' => $r->status === 'sent'])>{{ __('admin.bot.requests.statuses.'.$r->status) }}</div>
+                                    </td>
+                                    <td class="py-2 text-right">
+                                        @if ($r->status === 'open')
+                                            <form method="POST" action="{{ route('admin.bot-knowledge.requests.dismiss', $r) }}">
+                                                @csrf @method('PATCH')
+                                                <button type="submit" class="text-xs text-ink-soft hover:text-red-600">{{ __('admin.bot.requests.dismiss') }}</button>
+                                            </form>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </x-admin.card>
+    @endif
 
     <script>
         (() => {

@@ -4,6 +4,10 @@
 
 @section('content')
     @include('admin.partials.page-header', ['title' => $client->displayName()])
+    <div class="-mt-3 mb-5 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+        @include('admin.telegram-clients._channel')
+        @if ($client->isSite())<span>{{ __('admin.tg_clients.site_hint') }}</span>@endif
+    </div>
 
     <div class="grid gap-6 lg:grid-cols-[1fr_300px]">
         <div class="min-w-0 space-y-6">
@@ -66,16 +70,22 @@
             <x-admin.card>
                 <dl class="space-y-2 text-sm">
                     <div><dt class="text-ink-soft">{{ __('admin.tg_clients.name') }}</dt><dd class="font-medium">{{ trim($client->name.' '.$client->surname) ?: '—' }}</dd></div>
+                    @unless ($client->isSite())
                     <div><dt class="text-ink-soft">{{ __('admin.tg_clients.tg_profile') }}</dt><dd>{{ trim($client->first_name.' '.$client->last_name) ?: '—' }}</dd></div>
+                    @endunless
                     <div><dt class="text-ink-soft">{{ __('admin.tg_clients.language') }}</dt><dd>{{ $client->lang ? strtoupper($client->lang) : '—' }}</dd></div>
-                    @unless ($client->isRegistered())
+                    @unless ($client->isSite() || $client->isRegistered())
                         <div><dt class="text-ink-soft">{{ __('admin.tg_clients.reg_step') }}</dt><dd class="text-amber-700">{{ __('admin.tg_clients.steps.'.(! $client->lang ? 'language' : (! $client->phone ? 'phone' : ($client->registration_step ?: 'name')))) }}</dd></div>
                     @endunless
                     <div><dt class="text-ink-soft">{{ __('admin.tg_clients.phone') }}</dt><dd class="font-mono">{{ $client->phone ?: '—' }}</dd></div>
-                    <div><dt class="text-ink-soft">Telegram</dt><dd>
-                        @if ($client->username)<a href="https://t.me/{{ $client->username }}" target="_blank" rel="noopener" class="text-accent-ink hover:text-navy">{{ '@'.$client->username }}</a>@else <span class="font-mono text-xs">id {{ $client->telegram_user_id }}</span>@endif
-                    </dd></div>
-                    <div><dt class="text-ink-soft">{{ __('admin.tg_clients.registered') }}</dt><dd>{{ $client->registered_at?->format('d.m.Y H:i') ?? __('admin.tg_clients.not_registered') }}</dd></div>
+                    @if ($client->isSite())
+                        <div><dt class="text-ink-soft">{{ __('admin.tg_clients.first_seen') }}</dt><dd>{{ $client->created_at?->format('d.m.Y H:i') }}</dd></div>
+                    @else
+                        <div><dt class="text-ink-soft">Telegram</dt><dd>
+                            @if ($client->username)<a href="https://t.me/{{ $client->username }}" target="_blank" rel="noopener" class="text-accent-ink hover:text-navy">{{ '@'.$client->username }}</a>@else <span class="font-mono text-xs">id {{ $client->telegram_user_id }}</span>@endif
+                        </dd></div>
+                        <div><dt class="text-ink-soft">{{ __('admin.tg_clients.registered') }}</dt><dd>{{ $client->registered_at?->format('d.m.Y H:i') ?? __('admin.tg_clients.not_registered') }}</dd></div>
+                    @endif
                     <div><dt class="text-ink-soft">{{ __('admin.tg_clients.last_seen') }}</dt><dd>{{ $client->last_seen_at?->format('d.m.Y H:i') }}</dd></div>
                 </dl>
                 <form method="POST" action="{{ route('admin.telegram-clients.update', $client) }}" class="mt-4 border-t border-line pt-4">

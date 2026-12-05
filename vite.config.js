@@ -9,11 +9,15 @@ export default defineConfig({
             input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/admin-editor.js'],
             refresh: true,
             fonts: [
-                bunny('Space Mono', {
+                // Both fonts cover Latin (incl. Uzbek oʻ/gʻ) AND Cyrillic, so uz and ru
+                // pages render in the same font and keep the same layout.
+                bunny('JetBrains Mono', {
                     weights: [400, 700],
+                    subsets: ['latin', 'latin-ext', 'cyrillic'],
                 }),
-                bunny('Figtree', {
+                bunny('Onest', {
                     weights: [400, 500, 600, 700],
+                    subsets: ['latin', 'latin-ext', 'cyrillic'],
                 }),
             ],
         }),

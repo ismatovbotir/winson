@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class TelegramConversation extends Model
 {
     protected $fillable = [
-        'telegram_client_id', 'locale', 'started_at', 'last_message_at', 'ended_at', 'end_reason',
+        'telegram_client_id', 'channel', 'locale', 'started_at', 'last_message_at', 'ended_at', 'end_reason',
         'summary', 'interest', 'wants_contact', 'rating', 'lead_id',
     ];
 

@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\Article;
 use App\Models\Category;
 use App\Models\Product;
+use App\Support\Seo;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         // One SEO state per request (filled by page views, rendered by the layout).
-        $this->app->scoped(\App\Support\Seo::class);
+        $this->app->scoped(Seo::class);
     }
 
     /**
@@ -37,6 +38,16 @@ class AppServiceProvider extends ServiceProvider
         $byIp('uploads', 60);
         $byIp('ai-seo', 10); // admin "✨ AI" SEO button (paid/limited AI calls)
         $byIp('quote', 5);
+        // Site chat: one named limiter, separate buckets per action (AI answers cost money).
+        RateLimiter::for('chat', function (Request $request) {
+            $action = $request->route()?->getName() ?? 'chat';
+
+            return match ($action) {
+                'chat.send' => Limit::perMinute(8)->by('chat-send|'.$request->ip()),
+                'chat.contact' => Limit::perMinute(3)->by('chat-contact|'.$request->ip()),
+                default => Limit::perMinute(30)->by('chat-history|'.$request->ip()),
+            };
+        });
         RateLimiter::for('mcp', fn (Request $request) => Limit::perMinute(60)->by('mcp|'.sha1((string) $request->bearerToken())));
 
         // Short names stored in page_views.subject_type.

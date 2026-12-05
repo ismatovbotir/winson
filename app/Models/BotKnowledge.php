@@ -28,6 +28,12 @@ class BotKnowledge extends Model
         return $this->belongsToMany(Product::class, 'bot_knowledge_product');
     }
 
+    /** Client requests ("send me this setting") attached to this guide / draft. */
+    public function requests(): HasMany
+    {
+        return $this->hasMany(BotKnowledgeRequest::class);
+    }
+
     public function images(): HasMany
     {
         return $this->hasMany(BotKnowledgeImage::class)->orderBy('sort_order')->orderBy('id');

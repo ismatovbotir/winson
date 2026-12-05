@@ -11,7 +11,7 @@ return new class extends Migration
     {
         Schema::create('leads', function (Blueprint $table) {
             $table->id();
-            $table->string('source', 20)->default('telegram');
+            $table->string('source', 20)->default('telegram'); // site (quote cart) | chat (site chat) | bot | telegram (Mini App)
             $table->foreignId('product_id')->nullable()->constrained()->nullOnDelete();
             $table->json('items')->nullable(); // quote cart: [{product_id, name_uz, name_ru, qty}]
             $table->foreignId('telegram_client_id')->nullable()->constrained()->nullOnDelete();

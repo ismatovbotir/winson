@@ -13,21 +13,36 @@
     <body class="min-h-screen bg-canvas font-sans text-ink antialiased">
         @auth
             @php
+                // Sidebar sections: group key (null = no heading) → route => [label, active pattern(s) "a|b"].
                 $nav = [
-                    'admin.dashboard' => ['admin.nav.dashboard', 'admin.dashboard'],
-                    'admin.statistics' => ['admin.nav.statistics', 'admin.statistics'],
-                    'admin.leads.index' => ['admin.nav.leads', 'admin.leads.*'],
-                    'admin.telegram-clients.index' => ['admin.nav.telegram_clients', 'admin.telegram-clients.*'],
-                    'admin.bot-knowledge.index' => ['admin.nav.bot', 'admin.bot-knowledge.*|admin.bot.*'],
-                    'admin.categories.index' => ['admin.nav.categories', 'admin.categories.*'],
-                    'admin.products.index' => ['admin.nav.products', 'admin.products.*'],
-                    'admin.features.index' => ['admin.nav.features', 'admin.features.*'],
-                    'admin.articles.index' => ['admin.nav.articles', 'admin.articles.*'],
-                    'admin.hero.edit' => ['admin.nav.hero', 'admin.hero.*'],
-                    'admin.banners.index' => ['admin.nav.banners', 'admin.banners.*'],
-                    'admin.menu.edit' => ['admin.nav.menu', 'admin.menu.*'],
-                    'admin.page-content.edit' => ['admin.nav.page_content', 'admin.page-content.*'],
-                    'admin.settings.edit' => ['admin.nav.settings', 'admin.settings.*'],
+                    null => [
+                        'admin.dashboard' => ['admin.nav.dashboard', 'admin.dashboard'],
+                    ],
+                    'content' => [
+                        'admin.categories.index' => ['admin.nav.categories', 'admin.categories.*'],
+                        'admin.products.index' => ['admin.nav.products', 'admin.products.*'],
+                        'admin.features.index' => ['admin.nav.features', 'admin.features.*'],
+                        'admin.articles.index' => ['admin.nav.articles', 'admin.articles.*'],
+                        'admin.banners.index' => ['admin.nav.banners', 'admin.banners.*'],
+                        'admin.menu.edit' => ['admin.nav.menu', 'admin.menu.*'],
+                        'admin.hero.edit' => ['admin.nav.hero', 'admin.hero.*'],
+                        'admin.page-content.edit' => ['admin.nav.page_content', 'admin.page-content.*'],
+                    ],
+                    'sales' => [
+                        'admin.leads.index' => ['admin.nav.leads', 'admin.leads.*'],
+                    ],
+                    'telegram' => [
+                        'admin.telegram-clients.index' => ['admin.nav.telegram_clients', 'admin.telegram-clients.*'],
+                        'admin.bot-knowledge.index' => ['admin.nav.bot', 'admin.bot-knowledge.*|admin.bot.*'],
+                        'admin.settings.telegram' => ['admin.nav.telegram_settings', 'admin.settings.telegram*'],
+                    ],
+                    'analytics' => [
+                        'admin.statistics' => ['admin.nav.statistics', 'admin.statistics'],
+                    ],
+                    'system' => [
+                        'admin.settings.edit' => ['admin.nav.settings', 'admin.settings.edit|admin.settings.update|admin.settings.seo*'],
+                        'admin.settings.ai' => ['admin.nav.ai', 'admin.settings.ai'],
+                    ],
                 ];
             @endphp
 
@@ -48,16 +63,25 @@
                         </div>
                     </div>
 
-                    <nav class="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:overflow-visible">
-                        @foreach ($nav as $route => [$label, $pattern])
-                            <a href="{{ route($route) }}"
-                                @class([
-                                    'whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition',
-                                    'bg-white/10 text-white' => request()->routeIs(...explode('|', $pattern)),
-                                    'text-canvas/70 hover:bg-white/5 hover:text-white' => ! request()->routeIs(...explode('|', $pattern)),
-                                ])>
-                                {{ __($label) }}
-                            </a>
+                    {{-- Mobile: one horizontal strip (headings hidden); desktop: labelled sections. --}}
+                    <nav class="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:gap-0 lg:overflow-y-auto">
+                        @foreach ($nav as $group => $links)
+                            <div class="contents lg:block {{ $loop->first ? '' : 'lg:mt-4' }}">
+                                @if ($group)
+                                    <p class="hidden px-3 pb-1 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-accent/70 lg:block">{{ __('admin.nav.groups.'.$group) }}</p>
+                                @endif
+                                @foreach ($links as $route => [$label, $pattern])
+                                    @php $active = request()->routeIs(...explode('|', $pattern)); @endphp
+                                    <a href="{{ route($route) }}" @if ($active) aria-current="page" @endif
+                                        @class([
+                                            'block whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition lg:py-1.5',
+                                            'bg-white/10 text-white' => $active,
+                                            'text-canvas/70 hover:bg-white/5 hover:text-white' => ! $active,
+                                        ])>
+                                        {{ __($label) }}
+                                    </a>
+                                @endforeach
+                            </div>
                         @endforeach
                     </nav>
 

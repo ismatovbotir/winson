@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="640" height="640">
+  <!--
+    Winson chatbot avatar (Telegram bot profile photo, site chat button).
+    The W mark is traced from public/images/logo/winson-logo.png (the only
+    source is 250×80, too small to crop for a 640px icon): two slanted blades
+    + a leaf, with the logo's own sampled gradient (teal → blue-violet, hard
+    switch to bright cyan near the bottom). Background = site navy tokens.
+    Content stays inside the centre circle: Telegram crops avatars round.
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f5d9c"/>
+      <stop offset=".55" stop-color="#123a66"/>
+      <stop offset="1" stop-color="#081c33"/>
+    </linearGradient>
+    <linearGradient id="blade" gradientUnits="userSpaceOnUse" x1="0" y1="6" x2="0" y2="59">
+      <stop offset="0" stop-color="#088eba"/>
+      <stop offset=".26" stop-color="#1179ad"/>
+      <stop offset=".45" stop-color="#1c5e9b"/>
+      <stop offset=".70" stop-color="#25488d"/>
+      <stop offset=".705" stop-color="#1ab1e7"/>
+      <stop offset=".83" stop-color="#1c98d6"/>
+      <stop offset="1" stop-color="#237ac1"/>
+    </linearGradient>
+    <linearGradient id="leaf" gradientUnits="userSpaceOnUse" x1="0" y1="7" x2="0" y2="38">
+      <stop offset="0" stop-color="#098cb8"/>
+      <stop offset=".5" stop-color="#1a639e"/>
+      <stop offset="1" stop-color="#244a8e"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#020b16" flood-opacity=".45"/>
+    </filter>
+  </defs>
+
+  <rect width="640" height="640" fill="url(#bg)"/>
+
+  <!-- chat bubble with a tail bottom-left -->
+  <g filter="url(#shadow)">
+    <path fill="#ffffff" d="M214 128h212a96 96 0 0 1 96 96v122a96 96 0 0 1-96 96H282l-92 62a8 8 0 0 1-12-8l14-62a96 96 0 0 1-74-94V224a96 96 0 0 1 96-96z"/>
+  </g>
+
+  <!-- the W mark (source coordinates of the logo, scaled) -->
+  <g transform="translate(155 142) scale(4.4)">
+    <path fill="url(#blade)" d="M17.5 6 L21.6 12.6 L33 41 L33 44.5 L26.5 59 L20.5 45 L11.6 25.5 Q9.8 20 11.8 15 Z"/>
+    <path fill="url(#blade)" d="M37.5 6 L41.6 12.6 L53 41 L53 44.5 L46.5 59 L40.5 45 L31.6 25.5 Q29.8 20 31.8 15 Z"/>
+    <path fill="url(#leaf)" d="M57.5 7 L61.8 14 Q63.6 19 62.4 24.5 L57.6 37.5 L52.4 24.5 Q51.2 19 53.2 14 Z"/>
+  </g>
+</svg>

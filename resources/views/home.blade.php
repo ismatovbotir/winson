@@ -13,10 +13,12 @@
     @endif
 
     {{-- Hero --}}
-    <section class="relative overflow-hidden bg-navy text-canvas">
+    {{-- Fixed minimum height + vertically centred content: the uz title wraps to more
+         lines than the ru one, and switching language must not move the page below. --}}
+    <section class="relative flex min-h-[44rem] flex-col justify-center overflow-hidden bg-navy text-canvas sm:min-h-[40rem] lg:min-h-[47rem]">
         @include('partials.hex-grid', ['id' => 'hero-hex', 'sparks' => $home->hero_sparks])
 
-        <div class="relative mx-auto max-w-6xl px-5 py-20 sm:py-28">
+        <div class="relative mx-auto w-full max-w-6xl px-5 py-20 sm:py-28">
             <p class="font-mono text-sm uppercase tracking-[0.2em] text-accent">{{ $home->t('hero_kicker') }}</p>
 
             <h1 class="mt-4 max-w-2xl font-mono text-4xl font-bold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">
@@ -32,7 +34,9 @@
                     class="rounded-md bg-accent px-6 py-3 font-semibold text-navy-deep shadow-sm transition hover:brightness-105">
                     {{ $home->t('hero_cta_primary') }}
                 </a>
-                <a href="{{ \App\Support\SafeUrl::href($home->hero_cta_secondary_link) ?? '#contact' }}"
+                @php $secondaryLink = trim((string) $home->hero_cta_secondary_link); @endphp
+                <a href="{{ \App\Support\SafeUrl::href($secondaryLink) ?? '#contact' }}"
+                    @if ($secondaryLink === '' || str_ends_with($secondaryLink, '#contact')) data-quote @endif
                     class="rounded-md border border-white/30 px-6 py-3 font-semibold text-white transition hover:bg-white/10">
                     {{ $home->t('hero_cta_secondary') }}
                 </a>
@@ -99,12 +103,11 @@
             ])
             <h2 class="relative text-2xl font-bold text-white sm:text-3xl">{{ $home->t('cta_title') }}</h2>
             <p class="relative mx-auto mt-3 max-w-md text-canvas/75">{{ $home->t('cta_body') }}</p>
-            <a href="#contact" data-quote data-quote-cart aria-disabled="true" data-empty-hint="{{ __('site.cart.empty_hint') }}"
-                class="relative mt-6 inline-flex items-center gap-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 rounded-md bg-accent px-6 py-3 font-semibold text-navy-deep shadow-sm transition hover:brightness-105">
+            <a href="#contact" data-quote
+                class="relative mt-6 inline-flex items-center gap-2 rounded-md bg-accent px-6 py-3 font-semibold text-navy-deep shadow-sm transition hover:brightness-105">
                 {{ $home->t('cta_button') }}
                 <span data-cart-count hidden class="grid h-5 min-w-5 place-items-center rounded-full bg-navy-deep px-1 font-mono text-[11px] font-bold text-accent">0</span>
             </a>
-            <p class="relative mt-2 text-xs text-canvas/60" data-cart-empty-note>{{ __('site.cart.empty_hint') }}</p>
         </div>
     </section>
 

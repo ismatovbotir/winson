@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Admin\Concerns\StoresImages;
 use App\Http\Controllers\Controller;
 use App\Models\BotKnowledge;
+use App\Models\BotKnowledgeRequest;
 use App\Models\Product;
+use App\Support\Telegram;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -24,6 +26,11 @@ class BotKnowledgeController extends Controller
                 ->when($kind, fn ($q) => $q->where('kind', $kind))
                 ->orderBy('sort_order')->orderByDesc('id')->get(),
             'kind' => $kind,
+            // Settings clients asked for that have no published guide yet — most asked first.
+            'waiting' => BotKnowledge::with('products')
+                ->withCount(['requests as open_count' => fn ($q) => $q->where('status', 'open')])
+                ->withMax(['requests as last_asked' => fn ($q) => $q->where('status', 'open')], 'updated_at')
+                ->get()->where('open_count', '>', 0)->sortByDesc('open_count')->values(),
         ]);
     }
 
@@ -48,7 +55,48 @@ class BotKnowledgeController extends Controller
     {
         $botKnowledge->load('products', 'images');
 
-        return view('admin.bot.knowledge.form', ['item' => $botKnowledge, 'products' => $this->products()]);
+        return view('admin.bot.knowledge.form', [
+            'item' => $botKnowledge,
+            'products' => $this->products(),
+            'clientRequests' => $botKnowledge->requests()->with('client', 'product')->latest('updated_at')->limit(100)->get(),
+        ]);
+    }
+
+    /** Deliver a published guide to every client still waiting for it (requests → sent). */
+    public function sendWaiting(BotKnowledge $botKnowledge)
+    {
+        abort_unless($botKnowledge->kind === 'guide', 404);
+        if (! $botKnowledge->is_active) {
+            return back()->withErrors(['send' => __('admin.bot.requests.publish_first')]);
+        }
+
+        $botKnowledge->load('images');
+        $sent = 0;
+        $botKnowledge->requests()->with('client')->where('status', 'open')->get()
+            ->each(function (BotKnowledgeRequest $r) use ($botKnowledge, &$sent) {
+                // Only Telegram clients can be sent to; site-chat requests stay open (shown as "site").
+                $chat = $r->client?->chat_id;
+                if (! $chat || $r->client->isSite() || $r->client->is_blocked) {
+                    return;
+                }
+                $locale = $r->guideLocale();
+                $ok = Telegram::api('sendMessage', ['chat_id' => $chat, 'text' => __('admin.bot.requests.client_intro', [], $locale)]);
+                if (! $ok) {
+                    return; // bot not configured / client blocked the bot: keep it waiting
+                }
+                Telegram::sendGuide($chat, $botKnowledge, $locale);
+                $r->update(['status' => 'sent', 'sent_at' => now()]);
+                $sent++;
+            });
+
+        return back()->with('status', __('admin.bot.requests.sent_done', ['n' => $sent]));
+    }
+
+    public function dismissRequest(BotKnowledgeRequest $request)
+    {
+        $request->update(['status' => 'dismissed']);
+
+        return back()->with('status', __('admin.common.saved'));
     }
 
     public function update(Request $request, BotKnowledge $botKnowledge)

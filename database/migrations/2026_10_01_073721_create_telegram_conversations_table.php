@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Bot conversations (sessions). One starts with a client's first question
+     * AI-assistant conversations (sessions) of both channels (Telegram bot, site chat). One starts with a client's first question
      * (or after the previous ended / went idle) and ends by the client
      * ("End conversation" button, /end) or by inactivity. On end the AI writes
      * a manager summary + interest level; the client may ask for a manager
@@ -18,6 +18,7 @@ return new class extends Migration
         Schema::create('telegram_conversations', function (Blueprint $table) {
             $table->id();
             $table->foreignId('telegram_client_id')->constrained()->cascadeOnDelete();
+            $table->string('channel', 10)->default('telegram')->index(); // telegram | site (copied from the client)
             $table->string('locale', 5)->nullable();
             $table->timestamp('started_at');
             $table->timestamp('last_message_at');

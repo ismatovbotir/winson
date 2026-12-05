@@ -30,37 +30,14 @@ class TelegramSetup extends Command
             return self::SUCCESS;
         }
 
-        $webhook = route('telegram.webhook');
-        $miniApp = route('tg.entry');
-        if (! str_starts_with($webhook, 'https://')) {
-            $this->error("APP_URL must be public HTTPS for Telegram (now: {$webhook}).");
+        if (! Telegram::webhookUrlIsHttps()) {
+            $this->error('APP_URL must be public HTTPS for Telegram (now: '.Telegram::webhookUrl().').');
 
             return self::FAILURE;
         }
 
-        $steps = [
-            'webhook' => Telegram::api('setWebhook', [
-                'url' => $webhook,
-                'secret_token' => Telegram::webhookSecret(),
-                'allowed_updates' => ['message', 'callback_query'],
-                'drop_pending_updates' => true,
-            ]),
-            // Default for everyone: the commands menu. The "Katalog" Mini App button is
-            // set per chat only after the client registers (TelegramWebhookController).
-            'menu button (default)' => Telegram::api('setChatMenuButton', [
-                'menu_button' => ['type' => 'commands'],
-            ]),
-            'commands (uz)' => Telegram::api('setMyCommands', ['commands' => [
-                ['command' => 'start', 'description' => 'Boshlash / katalog'],
-                ['command' => 'end', 'description' => 'Suhbatni yakunlash'],
-                ['command' => 'lang', 'description' => 'Tilni o\'zgartirish / Язык'],
-            ]]),
-            'commands (ru)' => Telegram::api('setMyCommands', ['language_code' => 'ru', 'commands' => [
-                ['command' => 'start', 'description' => 'Начать / каталог'],
-                ['command' => 'end', 'description' => 'Завершить разговор'],
-                ['command' => 'lang', 'description' => 'Сменить язык / Til'],
-            ]]),
-        ];
+        // Same steps as the "Run full setup" button in admin → Settings → Telegram.
+        $steps = Telegram::setup();
 
         $failed = false;
         foreach ($steps as $name => $result) {
@@ -69,8 +46,8 @@ class TelegramSetup extends Command
             $ok ? $this->info("✓ {$name}") : $this->error("✗ {$name}: ".($result['description'] ?? 'no response'));
         }
 
-        $this->line("Mini App URL: {$miniApp}");
-        $this->line('Admin chat: '.(config('services.telegram.admin_chat_id') ?: 'not set — send /id to the bot in your admin chat, put it in TELEGRAM_ADMIN_CHAT_ID'));
+        $this->line('Mini App URL: '.route('tg.entry'));
+        $this->line('Notification recipients: admin → Settings → Telegram (send /id to the bot to get a chat id).');
 
         return $failed ? self::FAILURE : self::SUCCESS;
     }

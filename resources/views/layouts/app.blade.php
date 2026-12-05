@@ -50,7 +50,7 @@
             </style>
         @endif
     </head>
-    <body class="min-h-screen bg-canvas font-sans text-ink antialiased">
+    <body class="min-h-screen bg-canvas pb-[calc(4rem+env(safe-area-inset-bottom))] font-sans text-ink antialiased md:pb-0">
         @include('partials.header')
 
         <main>
@@ -61,6 +61,10 @@
 
         @include('partials.search-dialog')
         @include('partials.quote-dialog')
+        @if (\App\Support\AiAssistant::configured())
+            @include('partials.site-chat')
+        @endif
         @include('partials.telegram-float')
+        @include('partials.action-bar')
     </body>
 </html>

@@ -64,6 +64,10 @@ return [
         'model' => env('AI_MODEL'),
         'daily_limit' => (int) env('AI_DAILY_LIMIT', 30), // AI answers per client per day
         'timeout' => (int) env('AI_TIMEOUT', 30),
+        // Optional sampling temperature (e.g. 0.3); leave unset for Claude models, which reject it.
+        'temperature' => is_numeric(env('AI_TEMPERATURE')) ? (float) env('AI_TEMPERATURE') : null,
+        // Minimum max_tokens per call; set ~4000 for models that think first (Claude).
+        'max_tokens' => (int) env('AI_MAX_TOKENS', 0),
         // A bot conversation ends after this many minutes without messages.
         'conversation_timeout' => (int) env('AI_CONVERSATION_TIMEOUT', 30),
     ],

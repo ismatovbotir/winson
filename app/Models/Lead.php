@@ -10,6 +10,9 @@ class Lead extends Model
 {
     public const STATUSES = ['new', 'in_progress', 'done'];
 
+    /** site = quote cart, chat = site chat (AI), bot = Telegram bot, telegram = Mini App. */
+    public const SOURCES = ['site', 'chat', 'bot', 'telegram'];
+
     protected $fillable = ['source', 'product_id', 'items', 'telegram_client_id', 'name', 'phone', 'message', 'telegram_user_id', 'telegram_username', 'locale', 'status'];
 
     protected function casts(): array

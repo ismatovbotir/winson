@@ -9,6 +9,7 @@ use App\Models\TelegramClient;
 use App\Models\TelegramConversation;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -34,27 +35,45 @@ class AiAssistant
             return null;
         }
 
-        $locale = self::guessLocale($question);
         // Context = this conversation only (each conversation starts fresh)…
         $history = ($conversation ? $conversation->messages() : $client->messages())->reorder()->latest('id')->take(12)->get()->reverse()
             ->map(fn ($m) => ['role' => $m->role === 'assistant' ? 'assistant' : 'user', 'content' => Str::limit($m->text, 1500)])
             ->values()->all();
 
+        // Reply in the client's language: their last message, else their earlier
+        // messages (short texts like "ok" / a model number say nothing), else /lang.
+        $language = self::detectLanguage($question);
+        foreach (array_reverse($history) as $m) {
+            $language ??= $m['role'] === 'user' ? self::detectLanguage($m['content']) : null;
+        }
+        $language ??= $client->lang === 'ru' ? 'ru' : 'uz_latn';
+        $locale = self::localeFor($language);
+
         // …plus what we learned last time, so returning clients aren't asked everything again.
         $previous = $client->conversations()->whereNotNull('summary')
             ->when($conversation, fn ($q) => $q->whereKeyNot($conversation->id))->value('summary');
         $system = $this->systemPrompt($question, $locale)
-            .($previous ? "\n\n## Summary of this client's previous conversation (for context)\n".Str::limit($previous, 800) : '');
+            .($previous ? "\n\n## Summary of this client's previous conversation (for context)\n".Str::limit($previous, 800) : '')
+            .($client->isSite() ? self::siteChannelNote($client) : '')
+            ."\n\n## Reply language\n".self::LANGUAGE_RULES[$language];
 
         $messages = array_merge(
             [['role' => 'system', 'content' => $system]],
             $history,
-            [['role' => 'user', 'content' => Str::limit($question, 2000)]],
+            // The script note rides on the question itself (not stored): models drift to the
+            // script of the facts above (Uzbek Latin) unless reminded at the point of answering.
+            [['role' => 'user', 'content' => Str::limit($question, 2000).self::LANGUAGE_NOTES[$language]]],
         );
 
         $text = $this->chat($messages);
+        if ($text === null) {
+            return null;
+        }
 
-        return $text === null ? null : self::parseReply($text);
+        $reply = self::parseReply($text);
+        KnowledgeRequests::record($client, $conversation, $question, $reply->requests, $language);
+
+        return $reply;
     }
 
     /**
@@ -71,9 +90,29 @@ class AiAssistant
                 ->sortBy(fn ($g) => array_search($g->id, $ids, true))->values()
             : collect();
 
-        $clean = trim(preg_replace('/\[\[\s*guide\s*:\s*\d+\s*\]\]/i', '', $text));
+        // [[request: RU title | UZ title | model]] — a setting the client needs that has no guide yet.
+        preg_match_all('/\[\[\s*request\s*:([^\]]*)\]\]/iu', $text, $rm);
+        $requests = [];
+        foreach ($rm[1] as $raw) {
+            $parts = array_map('trim', explode('|', $raw));
+            if (($parts[0] ?? '') === '') {
+                continue;
+            }
+            $model = $parts[2] ?? '';
+            $requests[] = ['ru' => $parts[0], 'uz' => $parts[1] ?? '', 'model' => in_array(mb_strtolower($model), ['', '-', '—', 'unknown', 'нет'], true) ? null : $model];
+        }
 
-        return new AiReply(self::plainText($clean), $guides);
+        // [[lead: summary for the seller | model]] — the client wants to buy / asks price, stock, quantity.
+        $lead = null;
+        if (preg_match('/\[\[\s*lead\s*:([^\]]*)\]\]/iu', $text, $lm)) {
+            $parts = array_map('trim', explode('|', $lm[1]));
+            $model = $parts[1] ?? '';
+            $lead = ['summary' => Str::limit($parts[0] ?? '', 500), 'model' => in_array(mb_strtolower($model), ['', '-', '—', 'unknown', 'нет'], true) ? null : $model];
+        }
+
+        $clean = trim(preg_replace(['/\[\[\s*guide\s*:\s*\d+\s*\]\]/i', '/\[\[\s*request\s*:[^\]]*\]\]/iu', '/\[\[\s*lead\s*:[^\]]*\]\]/iu'], '', $text));
+
+        return new AiReply(self::plainText($clean), $guides, $requests, $lead);
     }
 
     /**
@@ -193,12 +232,15 @@ class AiAssistant
             $response = Http::timeout(config('services.ai.timeout', 30))
                 ->withToken((string) config('services.ai.api_key'))
                 ->asJson()
-                ->post(rtrim(config('services.ai.base_url'), '/').'/chat/completions', [
+                ->post(rtrim(config('services.ai.base_url'), '/').'/chat/completions', array_filter([
                     'model' => config('services.ai.model'),
                     'messages' => $messages,
-                    'temperature' => 0.3,
-                    'max_tokens' => $maxTokens,
-                ]);
+                    // Only when set: newer models (e.g. Claude) reject a temperature parameter.
+                    'temperature' => config('services.ai.temperature'),
+                    // Reasoning models (e.g. Claude) spend part of max_tokens thinking before
+                    // they answer: AI_MAX_TOKENS raises the floor so the answer isn't cut to "".
+                    'max_tokens' => max($maxTokens, (int) config('services.ai.max_tokens')),
+                ], fn ($v) => $v !== null));
 
             $text = $response->json('choices.0.message.content');
             if (! $response->successful() || ! is_string($text) || trim($text) === '') {
@@ -216,9 +258,59 @@ class AiAssistant
     }
 
     /** Cyrillic → ru (for links/fallbacks); the model itself mirrors the user's language. */
+    /** Site locale (catalog links, knowledge texts) for a reply language. No English site: en → uz. */
     public static function guessLocale(string $text): string
     {
-        return preg_match('/\p{Cyrillic}/u', $text) ? 'ru' : 'uz';
+        return self::localeFor(self::detectLanguage($text) ?? 'uz_latn');
+    }
+
+    public static function localeFor(string $language): string
+    {
+        return $language === 'ru' ? 'ru' : 'uz';
+    }
+
+    /** Told to the model last, so it wins over the language of the facts/catalog above. */
+    public const LANGUAGE_RULES = [
+        'uz_latn' => "The client writes in Uzbek (Latin script). Reply in Uzbek, Latin script (o', g', sh, ch).",
+        'uz_cyrl' => 'The client writes in Uzbek (Cyrillic script). Reply in Uzbek, Cyrillic script (ў, қ, ғ, ҳ) — NOT in Russian. The facts and catalog above are in Uzbek Latin or Russian: transliterate/translate them; keep model names and links as they are.',
+        'ru' => 'The client writes in Russian. Reply in Russian.',
+        'en' => 'The client writes in English. Reply in English. The facts and catalog above are in Uzbek/Russian: translate them; keep model names and links as they are.',
+    ];
+
+    /** Appended to the client's question for the model only. */
+    public const LANGUAGE_NOTES = [
+        'uz_latn' => '',
+        'uz_cyrl' => "\n\n(Javobni o'zbek tilida, KIRILL yozuvida yozing: ў, қ, ғ, ҳ. Lotin yozuvida emas, rus tilida emas.)",
+        'ru' => '',
+        'en' => "\n\n(Reply in English.)",
+    ];
+
+    /**
+     * uz_latn | uz_cyrl | ru | en, or null when the text gives no clue
+     * (a model number, "ok", emoji). Uzbek Cyrillic = Cyrillic with ў/қ/ғ/ҳ
+     * or typical Uzbek words; English vs Uzbek Latin = which common words win.
+     */
+    public static function detectLanguage(string $text): ?string
+    {
+        $t = mb_strtolower($text);
+
+        if (preg_match('/\p{Cyrillic}/u', $t)) {
+            $uzbek = preg_match('/[ўқғҳ]/u', $t)
+                || preg_match('/(?<!\p{L})(ва|учун|керак|менга|нима|билан|мумкин|эмас|борми|қанча|салом|рахмат|канча|кандай|ишламаяпти|сканерни|сизда|бизга)(?!\p{L})/u', $t);
+
+            return $uzbek ? 'uz_cyrl' : 'ru';
+        }
+
+        $words = fn (string $list) => preg_match_all('/(?<![\p{L}\'])('.$list.')(?![\p{L}])/u', $t);
+        $uz = $words("va|uchun|kerak|menga|nima|bilan|mumkin|emas|bormi|bor|yo['ʻ’`]?q|qanday|qancha|narxi|salom|rahmat|skaner|skanerni|ishlamayapti|ishlaydimi|qanaqa|bu|ham|siz|sizda|bizga|kerakmi|bo['ʻ’`]?ladimi|o['ʻ’`]?qiydimi")
+            + preg_match_all("/[og]['ʻ’`]/u", $t);
+        $en = $words('the|is|are|what|how|need|can|do|does|price|hello|hi|scanner|scanners|please|you|my|for|with|which|want|buy|works?|read|connect|thanks|thank');
+
+        if ($uz === 0 && $en === 0) {
+            return null;
+        }
+
+        return $en > $uz ? 'en' : 'uz_latn';
     }
 
     /** Telegram gets plain text: strip Markdown the model may still produce; stay under 4096 chars. */
@@ -241,7 +333,7 @@ class AiAssistant
     private function systemPrompt(string $question, string $locale): string
     {
         app()->setLocale($locale);
-        \Illuminate\Support\Facades\URL::defaults(['locale' => $locale]);
+        URL::defaults(['locale' => $locale]);
 
         $line = function (Product $p) {
             $specs = FeatureTable::for($p)->flatten(1)->map(fn ($r) => $r[0]->name.': '.$r[1])->implode('; ');
@@ -277,6 +369,7 @@ class AiAssistant
 
         return trim($instructions)."\n\n"
             .$this->knowledgeSection($locale)
+            .self::leadProtocol()
             ."## Catalog categories\n{$categories}\n\n"
             ."## {$catalogTitle}\n{$catalog}\n\n"
             .'Full catalog: '.route('catalog.index');
@@ -305,7 +398,8 @@ class AiAssistant
     {
         $items = BotKnowledge::with('products')->where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
         if ($items->isEmpty()) {
-            return "## Scanner setting guides\nNone yet. If a client asks how to configure a scanner (enable/disable code types, interface, suffix/Enter, beep…), do NOT invent steps or programming barcodes — say there is no instruction for it yet and offer a manager.\n\n";
+            return "## Scanner setting guides\nNone yet. If a client asks how to configure a scanner (enable/disable code types, interface, suffix/Enter, beep…), do NOT invent steps or programming barcodes — say there is no instruction for it yet and offer a manager.\n\n"
+                .self::requestProtocol();
         }
 
         $faq = $items->where('kind', 'faq')->map(fn ($k) => '- '.$k->title($locale).' ['.$k->modelsLabel().']: '.Str::limit($k->content($locale), 600))->implode("\n");
@@ -319,7 +413,46 @@ class AiAssistant
             ."- If the matching guide is for specific models and the client hasn't said which model they have, ask for the model first (it is printed on the label under the scanner).\n"
             ."- Never write setting steps or programming barcodes yourself and never invent a marker. If no guide matches, say there is no instruction for that yet and offer a manager.\n"
             ."- Use at most 2 markers per answer.\n"
-            .($guides ?: '- (no guides yet)')."\n\n";
+            .($guides ?: '- (no guides yet)')."\n\n"
+            .self::requestProtocol();
+    }
+
+    /** How to hand a buying client to the sellers (Lead + Telegram alert, once per conversation). */
+    private static function leadProtocol(): string
+    {
+        return "## Buying intent → pass the client to a seller\n"
+            ."When the client shows buying intent — asks the price or cost, wants to buy or order, asks about availability/stock, delivery or payment, names a quantity, asks for an invoice or a commercial offer, or asks for a manager/seller to contact them — add ONE line at the very end of your answer:\n"
+            ."[[lead: <one line in Russian for the seller: what the client wants, model(s), quantity, purpose> | <main model or ->]]\n"
+            ."Example: [[lead: Нужны 3 сканера 2D для аптеки, спрашивает цену WAI-5900 | WAI-5900]]\n"
+            ."The marker is hidden from the client; a seller gets the request with the client's name and phone right away. In your answer tell the client in one sentence that you've passed the request and a manager will contact them with price and availability (no promised time), and keep helping with the model choice. Never state a price yourself. Add the marker again later in the conversation only if the client asks about something new to buy. Don't add it for setup/technical questions or general browsing.\n\n";
+    }
+
+    /**
+     * The same assistant answering in the website chat widget (channel "site"):
+     * no Telegram UI, the visitor is anonymous until they leave a phone.
+     * Protocol text stays in PHP (not the editable .md).
+     */
+    private static function siteChannelNote(TelegramClient $client): string
+    {
+        return "\n\n## Channel: website chat\n"
+            ."You are the chat window on the Winson website, not the Telegram bot. Telegram buttons and commands (\"End conversation\", /start, /lang, the Katalog menu button, sharing a contact) don't exist here — never mention them. The visitor is already on the site, so link catalog pages directly.\n"
+            .($client->phone
+                ? "The visitor has left their phone number, so the seller can call them back.\n"
+                : "The visitor is anonymous (no phone yet). When you add a [[lead: …]] marker, this chat window shows a short name + phone form right below your message (not elsewhere on the page): say in one sentence that a manager will call back once they leave their number in that form — don't ask them to type the number in the chat and don't send them to other forms or buttons.\n")
+            ."For a missing setting guide ([[request: …]]): say the team will prepare the instruction and suggest the Telegram bot or the contacts to receive it — it can't be sent to this chat later.";
+    }
+
+    /** How to flag a setting we have no guide for (logged + becomes a draft for admins). */
+    private static function requestProtocol(): string
+    {
+        $open = KnowledgeRequests::openDraftTitles();
+
+        return "## Settings we don't have a guide for yet\n"
+            ."When the client needs a specific scanner SETTING (e.g. send only the first N characters of a Data Matrix, replace or delete the GS character, add Enter, enable a code type, change interface) and no active guide above matches it for their model, add ONE line at the very end of your answer:\n"
+            ."[[request: <short setting name in Russian> | <same in Uzbek Latin> | <scanner model or ->]]\n"
+            ."Include concrete values in the name (e.g. \"Передавать только первые 35 символов Data Matrix\"). The marker is hidden from the client and passed to the team, who will prepare the instruction. Tell the client in one sentence that you've passed the request and the instruction will be sent here when it's ready (no promised time), and still give the general advice you can. Don't add the marker for general questions, choosing a scanner, or when a matching guide exists.\n"
+            .($open ? "Requests already waiting — if one matches, copy its Russian name EXACTLY:\n- ".implode("\n- ", $open)."\n" : '')
+            ."\n";
     }
 
     /** The instructions file; a minimal built-in fallback if it's missing. */

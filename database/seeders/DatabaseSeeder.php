@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
             HomeContentSeeder::class,
             MenuSeeder::class,
             BotKnowledgeSeeder::class,
+            TelegramRecipientSeeder::class,
         ]);
 
         // Fake bot activity for previewing admin pages — never outside local.

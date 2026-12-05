@@ -5,9 +5,11 @@ namespace App\Support;
 use App\Models\Lead;
 use App\Models\TelegramClient;
 use App\Models\TelegramConversation;
+use Illuminate\Support\Str;
 
 /**
- * Conversation (session) lifecycle for the Telegram AI assistant.
+ * Conversation (session) lifecycle for the AI assistant — Telegram bot and site
+ * chat alike (one storage, typed by `channel`; site leads get source "chat").
  *
  * START: a registered client's first question, or the first one after the
  *        previous conversation ended / was idle longer than
@@ -37,6 +39,7 @@ class BotConversations
         }
 
         return $open ?? $client->conversations()->create([
+            'channel' => $client->channel ?: 'telegram',
             'locale' => $locale,
             'started_at' => now(),
             'last_message_at' => now(),
@@ -89,8 +92,17 @@ class BotConversations
         ]);
     }
 
-    /** Client asked for a manager: create the lead (once) and alert managers. */
-    public function requestContact(TelegramConversation $conversation): Lead
+    /** Lead source per channel: site chat → "chat", Telegram bot → "bot". */
+    public static function leadSource(TelegramClient $client): string
+    {
+        return $client->isSite() ? 'chat' : 'bot';
+    }
+
+    /**
+     * Client asked for a manager: create the lead (once) and alert managers.
+     * $page = the site page the chat was on (site chat only).
+     */
+    public function requestContact(TelegramConversation $conversation, ?string $page = null): Lead
     {
         if ($conversation->lead) {
             return $conversation->lead;
@@ -100,7 +112,7 @@ class BotConversations
         $client = $conversation->client;
 
         $lead = Lead::create([
-            'source' => 'bot',
+            'source' => self::leadSource($client),
             'telegram_client_id' => $client->id,
             'name' => $client->displayName(),
             'phone' => $client->phone,
@@ -111,7 +123,55 @@ class BotConversations
         ]);
 
         $conversation->update(['wants_contact' => true, 'lead_id' => $lead->id]);
-        Telegram::notifyLead($lead);
+        Telegram::notifyLead($lead, $page);
+
+        return $lead;
+    }
+
+    /**
+     * The AI saw buying intent ([[lead: …]]): hand the client to the sellers at
+     * once, without waiting for the end of the conversation. One lead per
+     * conversation; a later intent (something new to buy) is added to it and
+     * re-sent as an update.
+     */
+    public function leadFromChat(TelegramConversation $conversation, string $summary, ?string $model = null, ?string $page = null): ?Lead
+    {
+        $summary = trim($summary);
+        $client = $conversation->client;
+        if ($summary === '' || ! $client?->exists) {
+            return null;
+        }
+        $site = $client->isSite();
+
+        $lead = $conversation->lead;
+        if ($lead) {
+            if (str_contains((string) $lead->message, $summary)) {
+                return $lead; // same request again
+            }
+            $lead->update(['message' => trim($lead->message."\n➕ ".$summary)]);
+            Telegram::notifyLead($lead, $page, heading: $site
+                ? '➕ <b>Sayt chat: so\'rovga qo\'shimcha / Дополнение к запросу из чата</b>'
+                : '➕ <b>Bot: so\'rovga qo\'shimcha / Дополнение к запросу</b>', extra: $summary);
+
+            return $lead;
+        }
+
+        $lead = Lead::create([
+            'source' => self::leadSource($client),
+            'product_id' => KnowledgeRequests::matchProduct($model)?->id,
+            'telegram_client_id' => $client->id,
+            'name' => $client->displayName(),
+            'phone' => $client->phone,
+            'message' => '🛒 '.$summary."\n\n".$this->transcriptExcerpt($conversation),
+            'telegram_user_id' => $client->telegram_user_id,
+            'telegram_username' => $client->username,
+            'locale' => $conversation->locale,
+        ]);
+
+        $conversation->update(['wants_contact' => true, 'lead_id' => $lead->id]);
+        Telegram::notifyLead($lead, $page, heading: $site
+            ? '💬 <b>Sayt chat: narx so\'rovi / Запрос из чата на сайте</b>'
+            : '🛒 <b>Bot: narx so\'rovi / Запрос цены в боте</b>');
 
         return $lead;
     }
@@ -120,6 +180,6 @@ class BotConversations
     private function transcriptExcerpt(TelegramConversation $conversation): string
     {
         return $conversation->messages()->where('role', 'user')->latest('id')->take(5)->pluck('text')->reverse()
-            ->map(fn ($t) => '• '.\Illuminate\Support\Str::limit($t, 200))->implode("\n");
+            ->map(fn ($t) => '• '.Str::limit($t, 200))->implode("\n");
     }
 }

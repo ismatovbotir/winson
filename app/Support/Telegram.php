@@ -2,7 +2,12 @@
 
 namespace App\Support;
 
+use App\Models\BotKnowledge;
 use App\Models\Lead;
+use App\Models\Product;
+use App\Models\TelegramClient;
+use App\Models\TelegramConversation;
+use App\Models\TelegramRecipient;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -36,8 +41,8 @@ class Telegram
             return; // groups (managers' chat) aren't client conversations
         }
         try {
-            $client = \App\Models\TelegramClient::where('chat_id', $chatId)->first();
-            $client?->messages()->create(['role' => 'bot', 'type' => $type, 'text' => \Illuminate\Support\Str::limit($text, 4000)]);
+            $client = TelegramClient::where('chat_id', $chatId)->first();
+            $client?->messages()->create(['role' => 'bot', 'type' => $type, 'text' => Str::limit($text, 4000)]);
         } catch (Throwable $e) {
             report($e);
         }
@@ -150,7 +155,7 @@ class Telegram
      * Deliver a setting guide VERBATIM: title + steps, then its programming
      * barcodes (photo / albums of ≤10), uploaded from storage.
      */
-    public static function sendGuide(int|string $chatId, \App\Models\BotKnowledge $guide, string $locale): void
+    public static function sendGuide(int|string $chatId, BotKnowledge $guide, string $locale): void
     {
         self::api('sendMessage', [
             'chat_id' => $chatId,
@@ -206,45 +211,38 @@ class Telegram
     }
 
     /** A conversation that ended by inactivity but looked like a real buyer. */
-    public static function notifyHotConversation(\App\Models\TelegramConversation $conversation): void
+    public static function notifyHotConversation(TelegramConversation $conversation): void
     {
-        $chat = config('services.telegram.admin_chat_id');
-        if (! $chat) {
-            return;
-        }
-
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $client = $conversation->client;
 
-        self::api('sendMessage', [
-            'chat_id' => $chat,
-            'parse_mode' => 'HTML',
-            'disable_web_page_preview' => true,
-            'text' => implode("\n", array_filter([
-                '🔥 <b>Qiziqqan mijoz / Заинтересованный клиент</b> (suhbat tugadi, aloqa so\'ramadi / не запросил связь)',
-                '👤 '.$e($client->displayName()).($client->username ? ' (@'.$e($client->username).')' : ''),
-                $client->phone ? '📞 '.$e($client->phone) : null,
-                '📝 '.$e($conversation->summary),
-                '✉️ <a href="tg://user?id='.(int) $client->telegram_user_id.'">Telegram</a> · <a href="'.$e(route('admin.telegram-clients.show', $client)).'">Admin</a>',
-            ])),
-        ]);
+        $admin = '<a href="'.$e(route('admin.telegram-clients.show', $client)).'">Admin</a>';
+
+        self::notify('hot_conversation', implode("\n", array_filter([
+            '🔥 <b>Qiziqqan mijoz / Заинтересованный клиент</b> (suhbat tugadi, aloqa so\'ramadi / не запросил связь)',
+            $client->isSite() ? '💬 Sayt chat / Чат на сайте' : null,
+            '👤 '.$e($client->displayName()).($client->username ? ' (@'.$e($client->username).')' : ''),
+            $client->phone ? '📞 '.$e($client->phone) : null,
+            '📝 '.$e($conversation->summary),
+            // Site visitors have no Telegram account to open.
+            $client->telegram_user_id ? '✉️ <a href="tg://user?id='.(int) $client->telegram_user_id.'">Telegram</a> · '.$admin : '🔗 '.$admin,
+        ])));
     }
 
-    /** Send a new lead to the admin chat (HTML, everything user-provided escaped). */
-    public static function notifyLead(Lead $lead, ?string $page = null): void
+    /** Send a new lead to its recipients (HTML, everything user-provided escaped). */
+    /**
+     * @param  string|null  $heading  first line (HTML) instead of the default per source
+     * @param  string|null  $extra  update mode: show only this text as the message
+     */
+    public static function notifyLead(Lead $lead, ?string $page = null, ?string $heading = null, ?string $extra = null): void
     {
-        $chat = config('services.telegram.admin_chat_id');
-        if (! $chat) {
-            return;
-        }
-
         $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $product = $lead->product;
 
         // Quote cart: one line per model with qty (links to the live product page).
         $itemLines = null;
         if ($lead->items) {
-            $live = \App\Models\Product::with('category')->whereIn('id', array_column($lead->items, 'product_id'))->get()->keyBy('id');
+            $live = Product::with('category')->whereIn('id', array_column($lead->items, 'product_id'))->get()->keyBy('id');
             $itemLines = '📦 <b>Mahsulotlar / Товары ('.count($lead->items).'):</b>'.collect($lead->items)->map(function ($item, $i) use ($live, $e) {
                 $p = $live[$item['product_id']] ?? null;
                 $name = $e($item['name_ru'] ?? $item['name_uz'] ?? '#'.$item['product_id']);
@@ -255,26 +253,117 @@ class Telegram
         }
 
         $lines = array_filter([
-            match ($lead->source) {
+            $heading ?? match ($lead->source) {
                 'bot' => '🆕 <b>Bot: menejer so\'rovi / Запрос менеджера</b>',
+                'chat' => '💬 <b>Sayt chat: narx so\'rovi / Запрос из чата на сайте</b>',
                 'site' => '🌐 <b>Sayt: narx so\'rovi / Запрос цены с сайта</b>',
                 default => '🆕 <b>Narx so\'rovi / Запрос цены</b>',
             },
             $itemLines ?: ($product ? '📦 <a href="'.$e($product->category ? route('catalog.item', [$product->category, $product, 'locale' => 'ru']) : '').'">'.$e($product->name_ru).'</a>' : null),
             '👤 '.$e($lead->name ?: '—').($lead->telegram_username ? ' (@'.$e($lead->telegram_username).')' : ''),
             $lead->phone ? '📞 '.$e($lead->phone) : null,
-            $lead->message ? '💬 '.$e($lead->message) : null,
+            ($extra ?? $lead->message) ? '💬 '.$e($extra ?? $lead->message) : null,
             $lead->locale ? '🌍 '.strtoupper($e($lead->locale)) : null,
             $page ? '📄 <a href="'.$e($page).'">'.$e(Str::limit($page, 80)).'</a>' : null,
-            $lead->telegram_user_id ? '✉️ <a href="tg://user?id='.(int) $lead->telegram_user_id.'">'.$e('Telegram')."</a>" : null,
+            $lead->telegram_user_id ? '✉️ <a href="tg://user?id='.(int) $lead->telegram_user_id.'">'.$e('Telegram').'</a>' : null,
             '🔗 <a href="'.$e(route('admin.leads.index')).'">Admin</a>',
         ]);
 
-        self::api('sendMessage', [
-            'chat_id' => $chat,
-            'text' => implode("\n", $lines),
-            'parse_mode' => 'HTML',
-            'disable_web_page_preview' => true,
+        // AI-assistant requests (bot + site chat → the same "Orders" sellers) vs. the website quote cart.
+        self::notify(in_array($lead->source, ['bot', 'chat'], true) ? 'bot_lead' : 'site_order', implode("\n", $lines));
+    }
+
+    /** A client finished bot registration (short card for the managers). */
+    public static function notifyNewClient(TelegramClient $client): void
+    {
+        $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        self::notify('new_client', implode("\n", array_filter([
+            '👋 <b>Yangi mijoz / Новый клиент</b> (bot)',
+            '👤 '.$e(trim($client->name.' '.$client->surname) ?: $client->displayName()).($client->username ? ' (@'.$e($client->username).')' : ''),
+            $client->phone ? '📞 '.$e($client->phone) : null,
+            $client->lang ? '🌍 '.strtoupper($e($client->lang)) : null,
+            '✉️ <a href="tg://user?id='.(int) $client->telegram_user_id.'">Telegram</a> · <a href="'.$e(route('admin.telegram-clients.show', $client)).'">Admin</a>',
+        ])));
+    }
+
+    /**
+     * Send an admin notification (HTML) to every active recipient subscribed to
+     * $event (TelegramRecipient::EVENTS); none → TELEGRAM_ADMIN_CHAT_ID, so nothing
+     * is lost. One failing chat doesn't stop the others. Never logged as a client
+     * message, even if a manager is also a bot client.
+     */
+    public static function notify(string $event, string $html): void
+    {
+        $chats = TelegramRecipient::for($event)->pluck('chat_id')->unique()->values();
+        if ($chats->isEmpty() && config('services.telegram.admin_chat_id')) {
+            $chats = collect([config('services.telegram.admin_chat_id')]);
+        }
+
+        foreach ($chats as $chat) {
+            $result = self::api('sendMessage', [
+                'chat_id' => $chat,
+                'text' => $html,
+                'parse_mode' => 'HTML',
+                'disable_web_page_preview' => true,
+            ], log: false);
+            if (! ($result['ok'] ?? false)) {
+                Log::warning("Telegram notification '{$event}' not delivered", ['chat_id' => $chat, 'description' => $result['description'] ?? 'no response']);
+            }
+        }
+    }
+
+    // ---------------- bot setup (admin → Settings → Telegram, `telegram:setup`) ----------------
+
+    public static function webhookUrl(): string
+    {
+        return route('telegram.webhook');
+    }
+
+    /** Telegram only delivers webhooks to a public HTTPS URL (APP_URL). */
+    public static function webhookUrlIsHttps(): bool
+    {
+        return str_starts_with(self::webhookUrl(), 'https://');
+    }
+
+    public static function setWebhook(): ?array
+    {
+        return self::api('setWebhook', [
+            'url' => self::webhookUrl(),
+            'secret_token' => self::webhookSecret(),
+            'allowed_updates' => ['message', 'callback_query'],
+            'drop_pending_updates' => true,
         ]);
+    }
+
+    public static function deleteWebhook(): ?array
+    {
+        return self::api('deleteWebhook', ['drop_pending_updates' => false]);
+    }
+
+    /**
+     * Full bot setup: webhook, default menu button (commands — the "Katalog" Mini App
+     * button is set per chat after registration), command lists uz/ru.
+     *
+     * @return array<string, array|null> step name => Bot API response
+     */
+    public static function setup(): array
+    {
+        return [
+            'webhook' => self::setWebhook(),
+            'menu button (default)' => self::api('setChatMenuButton', [
+                'menu_button' => ['type' => 'commands'],
+            ]),
+            'commands (uz)' => self::api('setMyCommands', ['commands' => [
+                ['command' => 'start', 'description' => 'Boshlash / katalog'],
+                ['command' => 'end', 'description' => 'Suhbatni yakunlash'],
+                ['command' => 'lang', 'description' => 'Tilni o\'zgartirish / Язык'],
+            ]]),
+            'commands (ru)' => self::api('setMyCommands', ['language_code' => 'ru', 'commands' => [
+                ['command' => 'start', 'description' => 'Начать / каталог'],
+                ['command' => 'end', 'description' => 'Завершить разговор'],
+                ['command' => 'lang', 'description' => 'Сменить язык / Til'],
+            ]]),
+        ];
     }
 }

@@ -99,5 +99,9 @@ return [
         'yandex_metrica_id' => 'Номер счётчика Яндекс Метрики',
         'google_site_verification' => 'Код подтверждения Google',
         'yandex_site_verification' => 'Код подтверждения Яндекса',
+        'chat_id' => 'Chat ID',
+        'role' => 'Роль',
+        'events' => 'Уведомления',
+        'events.*' => 'Тип уведомления',
     ],
 ];

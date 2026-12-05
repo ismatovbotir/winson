@@ -12,14 +12,20 @@ class TelegramClientController extends Controller
     public function index(Request $request)
     {
         $q = trim((string) $request->query('q'));
+        // Bot and site-chat clients live in one table, typed by channel.
+        $channel = in_array($request->query('channel'), TelegramClient::CHANNELS, true) ? $request->query('channel') : null;
 
         return view('admin.telegram-clients.index', [
             'clients' => TelegramClient::withCount(['messages', 'leads'])
+                ->when($channel, fn ($query) => $query->where('channel', $channel))
                 ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w
                     ->where('first_name', 'like', "%{$q}%")->orWhere('last_name', 'like', "%{$q}%")
+                    ->orWhere('name', 'like', "%{$q}%")->orWhere('surname', 'like', "%{$q}%")
                     ->orWhere('username', 'like', "%{$q}%")->orWhere('phone', 'like', "%{$q}%")))
                 ->orderByDesc('last_seen_at')->paginate(30)->withQueryString(),
             'q' => $q,
+            'channel' => $channel,
+            'channelCounts' => TelegramClient::selectRaw('channel, COUNT(*) as n')->groupBy('channel')->pluck('n', 'channel'),
         ]);
     }
 
@@ -42,7 +48,7 @@ class TelegramClientController extends Controller
         ]);
     }
 
-    /** Block / unblock: a blocked client gets no answers from the bot. */
+    /** Block / unblock: a blocked client gets no answers from the bot / site chat. */
     public function update(Request $request, TelegramClient $client)
     {
         $client->update(['is_blocked' => $request->boolean('is_blocked')]);

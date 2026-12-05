@@ -1,8 +1,8 @@
 {{--
     "Narx so'rash" modal. [data-quote] elements open it: with data-cart-* (product
-    page) the product is added to the quote cart first; [data-quote-cart] buttons
-    (header, homepage) are inactive while the cart is empty; data-quote-model
-    (search page) pre-fills the free-text model. The cart is shown as a table of
+    page) the product is added to the quote cart first; with an empty cart the
+    free-text model field is shown instead of the table; data-quote-model
+    (search page) pre-fills it. The cart is shown as a table of
     model + qty (resources/js/quote.js + cart.js) and posted to quote.store.
 --}}
 <dialog id="quote-dialog" data-quote-dialog
@@ -95,6 +95,33 @@
                 <span class="hidden" data-quote-sending>{{ __('site.quote.sending') }}</span>
             </button>
             <p class="text-center text-xs text-ink-soft">{{ __('site.quote.privacy') }}</p>
+
+            {{-- For people who'd rather not leave a number: the bot / a call. --}}
+            @php
+                $quoteBot = \App\Support\Telegram::botUrl('quote');
+                $quotePhone = \App\Support\Contacts::all()['phone_url'];
+            @endphp
+            @if ($quoteBot || $quotePhone)
+                <div class="border-t border-line pt-4 text-center">
+                    <p class="text-xs text-ink-soft">{{ __('site.quote.alt_channels') }}</p>
+                    <div class="mt-2 flex justify-center gap-2">
+                        @if ($quoteBot)
+                            <a href="{{ $quoteBot }}" target="_blank" rel="noopener"
+                                class="inline-flex min-h-11 items-center gap-2 rounded-md border border-line px-4 text-sm font-semibold text-navy transition hover:border-accent">
+                                <span class="grid h-5 w-5 place-items-center rounded-full bg-[#229ED9] text-white">@include('partials.icons.telegram', ['class' => 'h-3 w-3'])</span>
+                                Telegram
+                            </a>
+                        @endif
+                        @if ($quotePhone)
+                            <a href="{{ $quotePhone }}"
+                                class="inline-flex min-h-11 items-center gap-2 rounded-md border border-line px-4 text-sm font-semibold text-navy transition hover:border-accent">
+                                @include('partials.icons.phone', ['class' => 'h-4 w-4 text-accent-ink'])
+                                {{ __('site.actionbar.call') }}
+                            </a>
+                        @endif
+                    </div>
+                </div>
+            @endif
         </form>
 
         <div data-quote-success hidden class="px-6 py-10 text-center" role="status">

@@ -9,6 +9,7 @@ use App\Support\AiAssistant;
 use App\Support\BotConversations;
 use App\Support\Telegram;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 /**
  * Bot webhook (registered by `php artisan telegram:setup`).
@@ -48,16 +49,18 @@ class TelegramWebhookController extends Controller
         $from = $message['from'] ?? null;
         $chatId = $message['chat']['id'] ?? null;
         $text = trim((string) ($message['text'] ?? ''));
-        if (! $from || ! $chatId || ($from['is_bot'] ?? false)) {
-            return response('ok');
-        }
-
-        // Groups: only /id (to find the managers' chat id); everything else ignored.
-        if (($message['chat']['type'] ?? '') !== 'private') {
-            if (strtolower(strtok($text, ' @')) === '/id') {
+        // Groups: only /id (to find a managers' group chat id for admin → Settings →
+        // Telegram → recipients); everything else ignored. Checked before the is_bot
+        // filter so anonymous group admins (sent as GroupAnonymousBot) get it too.
+        if ($chatId && ($message['chat']['type'] ?? '') !== 'private') {
+            if ($text !== '' && strtolower(strtok($text, ' @')) === '/id') {
                 Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => "chat_id: {$chatId}"]);
             }
 
+            return response('ok');
+        }
+
+        if (! $from || ! $chatId || ($from['is_bot'] ?? false)) {
             return response('ok');
         }
 
@@ -68,7 +71,7 @@ class TelegramWebhookController extends Controller
 
         // Full log: every incoming message with its type (admin → client card).
         [$type, $content] = TelegramMessage::describe($message);
-        $logged = $client->messages()->create(['role' => 'user', 'type' => $type, 'text' => \Illuminate\Support\Str::limit($content, 4000)]);
+        $logged = $client->messages()->create(['role' => 'user', 'type' => $type, 'text' => Str::limit($content, 4000)]);
 
         $command = $text !== '' && $text[0] === '/' ? strtolower(strtok($text, ' @')) : null;
 
@@ -172,6 +175,15 @@ class TelegramWebhookController extends Controller
             foreach ($reply?->guides ?? [] as $guide) {
                 Telegram::sendGuide($chatId, $guide->load('images'), $contentLocale);
             }
+
+            // Buying intent → lead + seller alert right away (after the client has the answer).
+            if ($reply?->lead) {
+                try {
+                    app(BotConversations::class)->leadFromChat($conversation->fresh(), $reply->lead['summary'], $reply->lead['model']);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
         })->afterResponse();
 
         return response('ok');
@@ -190,6 +202,17 @@ class TelegramWebhookController extends Controller
         if (! $hadQuestions) {
             $conversation && $this->conversations->end($conversation, 'client');
             $this->sendCatalogButton($chatId, $t, $locale, $t('ask_anything'));
+
+            return;
+        }
+
+        // Already handed to a seller during the chat: don't ask again, go to the rating.
+        if ($conversation->lead_id) {
+            $this->conversations->end($conversation, 'client', summarize: false);
+            $id = $conversation->id;
+            dispatch(fn () => app(BotConversations::class)->summarize(TelegramConversation::findOrFail($id)))->afterResponse();
+            Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('contact_ok')]);
+            $this->askRating($chatId, $conversation, $t);
 
             return;
         }
@@ -247,16 +270,7 @@ class TelegramWebhookController extends Controller
                 $conversation->update(['wants_contact' => false]);
             }
 
-            if ($conversation->rating === null) {
-                Telegram::api('sendMessage', [
-                    'chat_id' => $chatId,
-                    'text' => $t('ask_rating'),
-                    'reply_markup' => ['inline_keyboard' => [array_map(
-                        fn ($n) => ['text' => "⭐ {$n}", 'callback_data' => "r:{$conversation->id}:{$n}"],
-                        [1, 2, 3, 4, 5]
-                    )]],
-                ]);
-            }
+            $this->askRating($chatId, $conversation, $t);
 
             return;
         }
@@ -266,6 +280,22 @@ class TelegramWebhookController extends Controller
             $conversation->update(['rating' => $rating]);
         }
         $this->sendCatalogButton($chatId, $t, $locale, $t($rating >= 4 ? 'thanks_good' : 'thanks_bad'));
+    }
+
+    /** ⭐1–5 buttons (once per conversation). */
+    private function askRating($chatId, TelegramConversation $conversation, callable $t): void
+    {
+        if ($conversation->rating !== null) {
+            return;
+        }
+        Telegram::api('sendMessage', [
+            'chat_id' => $chatId,
+            'text' => $t('ask_rating'),
+            'reply_markup' => ['inline_keyboard' => [array_map(
+                fn ($n) => ['text' => "⭐ {$n}", 'callback_data' => "r:{$conversation->id}:{$n}"],
+                [1, 2, 3, 4, 5]
+            )]],
+        ]);
     }
 
     // ---------------- registration & helpers ----------------
@@ -345,8 +375,13 @@ class TelegramWebhookController extends Controller
             return;
         }
 
-        // Step 4: surname → registered.
+        // Step 4: surname → registered (managers get a "new client" alert the first time).
+        $firstTime = $client->registered_at === null;
         $client->update(['surname' => $value, 'registration_step' => null, 'registered_at' => $client->registered_at ?? now()]);
+        if ($firstTime) {
+            $id = $client->id;
+            dispatch(fn () => Telegram::notifyNewClient(TelegramClient::findOrFail($id)))->afterResponse();
+        }
         Telegram::api('sendMessage', ['chat_id' => $chatId, 'text' => $t('registered', ['name' => $client->name]), 'reply_markup' => ['remove_keyboard' => true]]);
         Telegram::setCatalogMenuButton($chatId, $locale);
         $this->sendCatalogButton($chatId, $t, $locale, $t('ask_anything'));

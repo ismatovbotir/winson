@@ -79,16 +79,6 @@ function render() {
         badge.textContent = String(count);
         badge.hidden = count === 0;
     });
-
-    document.querySelectorAll('[data-cart-empty-note]').forEach((note) => {
-        note.hidden = count > 0;
-    });
-
-    // "Narx so'rash" buttons that need a non-empty cart: deactivated while empty.
-    document.querySelectorAll('[data-quote-cart]').forEach((button) => {
-        button.setAttribute('aria-disabled', count === 0 ? 'true' : 'false');
-        button.title = count === 0 ? (button.dataset.emptyHint ?? '') : '';
-    });
 }
 
 document.addEventListener('click', (event) => {
