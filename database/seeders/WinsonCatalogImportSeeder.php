@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Imports the catalog collected from winsonchina.com (.claude/data/winson-catalog.json,
+ * Imports the catalog collected from winsonchina.com (database/data/winson-catalog.json,
  * see .claude/data/README.md). NOT part of DatabaseSeeder — run it by hand:
  *
  *   php artisan db:seed --class=WinsonCatalogImportSeeder
@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class WinsonCatalogImportSeeder extends Seeder
 {
-    private const JSON = '.claude/data/winson-catalog.json';
+    private const JSON = 'database/data/winson-catalog.json';
 
     /** Folder on the `public` disk the images live in. */
     public const IMAGE_DIR = 'products/winson';
